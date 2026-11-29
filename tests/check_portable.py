@@ -8,8 +8,9 @@ LINUX = (ROOT / "src" / "main.c").read_text(errors="ignore")
 WINDOWS = (ROOT / "windows" / "quiet_win.cpp").read_text(errors="ignore")
 SPEC = (ROOT / "PORTABLE.md").read_text(errors="ignore")
 
-KEYS = ["search=", "home=", "theme=", "accent=", "compact", "block",
-        "httpsfirst", "crosssite", "restore", "updatefilters", "intro="]
+KEYS = ["search=", "home=", "theme=", "accent=", "sidebar=", "sidebarwidth",
+        "corners", "compact", "block", "httpsfirst", "crosssite", "restore",
+        "updatefilters", "intro="]
 SPEC_KEYS = [key.rstrip("=") for key in KEYS]
 FILES = ["history.tsv", "bookmarks.tsv", "downloads.tsv", "session.tsv",
          "filters.txt", "rules.txt", "scripts.js", "allow.tsv"]
@@ -20,7 +21,7 @@ ACTIONS = [
     "hide element", "split view", "settings",
 ]
 INTRO = ["welcome to quiet", "ctrl+t", "ctrl+shift+t", "ctrl+,"]
-APPEARANCE = ["dark", "accent", "compact layout"]
+APPEARANCE = ["dark", "accent", "compact layout", "corner radius"]
 
 errors = []
 for label, source in (("Linux", LINUX), ("Windows", WINDOWS)):

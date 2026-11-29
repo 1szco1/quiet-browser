@@ -41,6 +41,9 @@
 #ifndef DWMWA_BORDER_COLOR
 #define DWMWA_BORDER_COLOR 34
 #endif
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -92,6 +95,9 @@ enum : int {
   IDC_THEME = 610,
   IDC_ACCENT = 611,
   IDC_COMPACT = 612,
+  IDC_SIDEBAR = 613,
+  IDC_SIDEBARWIDTH = 614,
+  IDC_CORNERS = 615,
 };
 
 struct Config {
@@ -99,6 +105,9 @@ struct Config {
   std::wstring home = L"about:blank";
   std::wstring theme = L"dark";
   std::wstring accent = L"blue";
+  std::wstring sidebar = L"left";
+  int sidebarWidth = 180;
+  int corners = 10;
   bool compact = true;
   bool block = true;
   bool httpsfirst = true;
@@ -173,6 +182,8 @@ void ApplyWindowTheme(HWND hwnd) {
   COLORREF accent = AccentColor();
   DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
   DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &accent, sizeof accent);
+  int cornerPref = g_cfg.corners > 0 ? 2 : 1;  // DWMWCP_ROUND : DWMWCP_DONOTROUND
+  DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPref, sizeof cornerPref);
   RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
@@ -182,7 +193,23 @@ void ApplyTheme() {
 }
 
 int BarHeight() { return g_cfg.compact ? 30 : 36; }
-int TabWidth() { return g_cfg.compact ? 170 : 200; }
+int TabWidth() {
+  int width = g_cfg.sidebarWidth;
+  if (width < 120) width = 120;
+  if (width > 360) width = 360;
+  return width;
+}
+
+int ClampInt(const std::wstring& value, int fallback, int lo, int hi) {
+  try {
+    long n = std::stol(value);
+    if (n < lo) return lo;
+    if (n > hi) return hi;
+    return (int)n;
+  } catch (...) {
+    return fallback;
+  }
+}
 
 // ---------------------------------------------------------------- utilities
 
@@ -347,6 +374,9 @@ void LoadConfig() {
     else if (key == L"theme" && (value == L"dark" || value == L"light")) g_cfg.theme = value;
     else if (key == L"accent" && (value == L"blue" || value == L"purple" ||
              value == L"green" || value == L"orange" || value == L"pink")) g_cfg.accent = value;
+    else if (key == L"sidebar" && (value == L"left" || value == L"right")) g_cfg.sidebar = value;
+    else if (key == L"sidebarwidth") g_cfg.sidebarWidth = ClampInt(value, g_cfg.sidebarWidth, 120, 360);
+    else if (key == L"corners") g_cfg.corners = ClampInt(value, g_cfg.corners, 0, 24);
     else if (key == L"compact") g_cfg.compact = value == L"1" || Lower(value) == L"true";
     else if (key == L"block") g_cfg.block = value == L"1" || Lower(value) == L"true";
     else if (key == L"httpsfirst") g_cfg.httpsfirst = value == L"1" || Lower(value) == L"true";
@@ -364,6 +394,9 @@ void SaveConfig() {
       L"home=" + g_cfg.home,
       L"theme=" + g_cfg.theme,
       L"accent=" + g_cfg.accent,
+      L"sidebar=" + g_cfg.sidebar,
+      L"sidebarwidth=" + std::to_wstring(g_cfg.sidebarWidth),
+      L"corners=" + std::to_wstring(g_cfg.corners),
       std::wstring(L"compact=") + (g_cfg.compact ? L"1" : L"0"),
       std::wstring(L"block=") + (g_cfg.block ? L"1" : L"0"),
       std::wstring(L"httpsfirst=") + (g_cfg.httpsfirst ? L"1" : L"0"),
@@ -841,13 +874,14 @@ void Layout() {
   int height = rc.bottom - rc.top - (g_app.findVisible ? kFindHeight : 0);
 
   int bar = BarHeight(), tabs = TabWidth();
+  bool right = g_cfg.sidebar == L"right";
   MoveWindow(g_app.address, 8, 4, width - 16, bar - 8, TRUE);
-  MoveWindow(g_app.tabList, 0, bar, tabs, height - bar, TRUE);
+  MoveWindow(g_app.tabList, right ? width - tabs : 0, bar, tabs, height - bar, TRUE);
   if (g_app.find) {
-    MoveWindow(g_app.find, tabs + 4, height + 2, width - tabs - 8, 24, TRUE);
+    MoveWindow(g_app.find, right ? 4 : tabs + 4, height + 2, width - tabs - 8, 24, TRUE);
   }
 
-  RECT full{tabs, bar, width, height};
+  RECT full{right ? 0 : tabs, bar, right ? width - tabs : width, height};
   Tab* second = SecondTab();
   bool split = g_app.split && second;
   for (auto& t : g_app.tabs) {
@@ -1290,18 +1324,31 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
       label(276, 107, 130, L"Accent:");
       check(IDC_COMPACT, 130, L"Compact layout", g_cfg.compact);
 
-      check(IDC_BLOCK, 158, L"Block ads and trackers", g_cfg.block);
-      check(IDC_HTTPSFIRST, 182, L"Try HTTPS first", g_cfg.httpsfirst);
-      check(IDC_CROSSSITE, 206, L"Block third-party cookies", g_cfg.crosssite);
-      check(IDC_RESTORE, 230, L"Restore previous session", g_cfg.restore);
-      check(IDC_UPDATEFILTERS, 254, L"Check daily for filter updates", g_cfg.updatefilters);
+      HWND sidebar = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
+          150, 154 + dy, 140, 160, hwnd, (HMENU)IDC_SIDEBAR, instance, nullptr);
+      SendMessageW(sidebar, CB_ADDSTRING, 0, (LPARAM)L"Left");
+      SendMessageW(sidebar, CB_ADDSTRING, 0, (LPARAM)L"Right");
+      SendMessageW(sidebar, CB_SETCURSEL, g_cfg.sidebar == L"right" ? 1 : 0, 0);
+      label(16, 157, 130, L"Tab sidebar:");
+      std::wstring widthText = std::to_wstring(g_cfg.sidebarWidth);
+      edit(IDC_SIDEBARWIDTH, 178, widthText.c_str());
+      label(16, 181, 130, L"Sidebar width:");
+      std::wstring cornersText = std::to_wstring(g_cfg.corners);
+      edit(IDC_CORNERS, 202, cornersText.c_str());
+      label(16, 205, 130, L"Corner radius:");
+
+      check(IDC_BLOCK, 230, L"Block ads and trackers", g_cfg.block);
+      check(IDC_HTTPSFIRST, 254, L"Try HTTPS first", g_cfg.httpsfirst);
+      check(IDC_CROSSSITE, 278, L"Block third-party cookies", g_cfg.crosssite);
+      check(IDC_RESTORE, 302, L"Restore previous session", g_cfg.restore);
+      check(IDC_UPDATEFILTERS, 326, L"Check daily for filter updates", g_cfg.updatefilters);
       CreateWindowExW(0, L"BUTTON", L"Check now", WS_CHILD | WS_VISIBLE,
-          150, 282 + dy, 120, 26, hwnd, (HMENU)IDC_CHECKNOW, instance, nullptr);
+          150, 354 + dy, 120, 26, hwnd, (HMENU)IDC_CHECKNOW, instance, nullptr);
       CreateWindowExW(0, L"BUTTON", g_app.intro ? L"Finish" : L"OK",
           WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
-          250, 320 + dy, 90, 26, hwnd, (HMENU)IDOK, instance, nullptr);
+          250, 392 + dy, 90, 26, hwnd, (HMENU)IDOK, instance, nullptr);
       HWND cancel = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE,
-          350, 320 + dy, 90, 26, hwnd, (HMENU)IDCANCEL, instance, nullptr);
+          350, 392 + dy, 90, 26, hwnd, (HMENU)IDCANCEL, instance, nullptr);
       if (g_app.intro) ShowWindow(cancel, SW_HIDE);
       return 0;
     }
@@ -1337,6 +1384,12 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         int accentIndex = (int)SendMessageW(GetDlgItem(hwnd, IDC_ACCENT), CB_GETCURSEL, 0, 0);
         if (accentIndex < 0 || accentIndex > 4) accentIndex = 0;
         g_app.dlgCfg.accent = accentValues[accentIndex];
+        int sideIndex = (int)SendMessageW(GetDlgItem(hwnd, IDC_SIDEBAR), CB_GETCURSEL, 0, 0);
+        g_app.dlgCfg.sidebar = sideIndex == 1 ? L"right" : L"left";
+        GetWindowTextW(GetDlgItem(hwnd, IDC_SIDEBARWIDTH), buf, 2048);
+        g_app.dlgCfg.sidebarWidth = ClampInt(buf, g_cfg.sidebarWidth, 120, 360);
+        GetWindowTextW(GetDlgItem(hwnd, IDC_CORNERS), buf, 2048);
+        g_app.dlgCfg.corners = ClampInt(buf, g_cfg.corners, 0, 24);
         g_app.dlgCfg.compact = SendMessageW(GetDlgItem(hwnd, IDC_COMPACT), BM_GETCHECK, 0, 0) == BST_CHECKED;
         g_app.dlgCfg.block = SendMessageW(GetDlgItem(hwnd, IDC_BLOCK), BM_GETCHECK, 0, 0) == BST_CHECKED;
         g_app.dlgCfg.httpsfirst = SendMessageW(GetDlgItem(hwnd, IDC_HTTPSFIRST), BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -1421,7 +1474,7 @@ void OpenSettings(bool intro) {
   g_app.dlgCfg = g_cfg;
   g_app.intro = intro;
   HWND dialog = CreateDialogWindow(GetModuleHandleW(nullptr), kSettingsClass,
-      intro ? L"Welcome to Quiet" : L"Quiet settings", 500, intro ? 510 : 380);
+      intro ? L"Welcome to Quiet" : L"Quiet settings", 500, intro ? 590 : 460);
   if (!dialog) return;
   g_app.dialog = nullptr;
   ModalLoop(dialog);

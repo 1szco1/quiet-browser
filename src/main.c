@@ -25,6 +25,8 @@ typedef struct {
   char *home;
   char *theme;
   char *accent;
+  char *sidebar;
+  int sidebar_width, corners;
   gboolean block, httpsfirst, crosssite, restore, updatefilters, intro_done, compact;
 } Settings;
 
@@ -40,6 +42,7 @@ typedef struct {
 struct App {
   GtkApplication *gapp;
   GtkWidget *window, *entry, *list, *stack, *status;
+  GtkWidget *paned, *tab_scroll;
   GtkWidget *find_box, *find_entry;
   GPtrArray *tabs;
   Tab *current;
@@ -571,12 +574,13 @@ static void apply_theme(App *app) {
   char *css = g_strdup_printf(
     "window { background-color: %s; }"
     "entry:focus { border-color: %s; }"
-    "list > row:selected { background-color: %s; color: #fff; border-radius: 8px; }"
+    "list > row:selected { background-color: %s; color: #fff; border-radius: %dpx; }"
     ".welcome-title { font-size: 18px; font-weight: 700; color: %s; }"
     ".welcome { font-size: 13px; }"
     ".compact headerbar { min-height: 38px; padding: 2px 6px; }"
-    ".compact list > row { padding: 4px 8px; margin: 1px 6px; border-radius: 8px; }",
-    dark ? "#15171c" : "#f7f8fa", accent, accent, accent);
+    ".compact list > row { padding: 4px 8px; margin: 1px 6px; border-radius: %dpx; }",
+    dark ? "#15171c" : "#f7f8fa", accent, accent,
+    app->settings.corners, accent, app->settings.corners);
   gtk_css_provider_load_from_string(app->css, css);
   gtk_style_context_add_provider_for_display(
     gdk_display_get_default(), GTK_STYLE_PROVIDER(app->css),
@@ -588,9 +592,34 @@ static void apply_theme(App *app) {
   }
 }
 
+static void apply_sidebar(App *app) {
+  if (!app->paned || !app->tab_scroll || !app->stack) return;
+  gboolean right = g_strcmp0(app->settings.sidebar, "right") == 0;
+  GtkWidget *want_start = right ? app->stack : app->tab_scroll;
+  if (gtk_paned_get_start_child(GTK_PANED(app->paned)) != want_start) {
+    g_object_ref(app->tab_scroll);
+    g_object_ref(app->stack);
+    gtk_widget_unparent(app->tab_scroll);
+    gtk_widget_unparent(app->stack);
+    GtkWidget *fresh = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+    gtk_paned_set_start_child(GTK_PANED(fresh), want_start);
+    gtk_paned_set_end_child(GTK_PANED(fresh),
+                            right ? app->tab_scroll : app->stack);
+    gtk_widget_set_hexpand(app->stack, TRUE);
+    gtk_window_set_child(GTK_WINDOW(app->window), fresh);
+    g_object_unref(app->tab_scroll);
+    g_object_unref(app->stack);
+    app->paned = fresh;
+  }
+  int width = MAX(400, gtk_widget_get_width(app->paned));
+  int tabs = CLAMP(app->settings.sidebar_width, 120, 360);
+  gtk_paned_set_position(GTK_PANED(app->paned), right ? width - tabs : tabs);
+}
+
 static void settings_load(App *app) {
   app->settings = (Settings){g_strdup("ddg"), g_strdup("about:blank"),
                              g_strdup("dark"), g_strdup("blue"),
+                             g_strdup("left"), 180, 10,
                              TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE};
   char *path = cfg_path("quiet.cfg"), *text = NULL;
   if (g_file_get_contents(path, &text, NULL, NULL)) {
@@ -620,6 +649,16 @@ static void settings_load(App *app) {
                     g_strcmp0(val, "pink") == 0)) {
           g_free(app->settings.accent);
           app->settings.accent = g_strdup(val);
+        } else if (g_strcmp0(key, "sidebar") == 0 &&
+                   (g_strcmp0(val, "left") == 0 || g_strcmp0(val, "right") == 0)) {
+          g_free(app->settings.sidebar);
+          app->settings.sidebar = g_strdup(val);
+        } else if (g_strcmp0(key, "sidebarwidth") == 0) {
+          int n = (int)g_ascii_strtoll(val, NULL, 10);
+          if (n >= 120 && n <= 360) app->settings.sidebar_width = n;
+        } else if (g_strcmp0(key, "corners") == 0) {
+          int n = (int)g_ascii_strtoll(val, NULL, 10);
+          if (n >= 0 && n <= 24) app->settings.corners = n;
         } else if (g_strcmp0(key, "compact") == 0)
           app->settings.compact = cfg_bool(val, app->settings.compact);
         else if (g_strcmp0(key, "block") == 0)
@@ -651,10 +690,14 @@ static void settings_save(App *app) {
     char *home = tsv_field(app->settings.home);
     char *theme = tsv_field(app->settings.theme);
     char *accent = tsv_field(app->settings.accent);
-    fprintf(f, "search=%s\nhome=%s\ntheme=%s\naccent=%s\ncompact=%d\n"
+    char *sidebar = tsv_field(app->settings.sidebar);
+    fprintf(f, "search=%s\nhome=%s\ntheme=%s\naccent=%s\n"
+                "sidebar=%s\nsidebarwidth=%d\ncorners=%d\ncompact=%d\n"
                 "block=%d\nhttpsfirst=%d\ncrosssite=%d\nrestore=%d\n"
                 "updatefilters=%d\nintro=%d\n",
-            search, home, theme, accent, app->settings.compact,
+            search, home, theme, accent, sidebar,
+            app->settings.sidebar_width, app->settings.corners,
+            app->settings.compact,
             app->settings.block, app->settings.httpsfirst,
             app->settings.crosssite, app->settings.restore,
             app->settings.updatefilters, app->settings.intro_done);
@@ -662,6 +705,7 @@ static void settings_save(App *app) {
     g_free(home);
     g_free(theme);
     g_free(accent);
+    g_free(sidebar);
     fclose(f);
   }
   g_free(path);
@@ -1509,7 +1553,8 @@ static const char *INTRO_TEXT =
 
 typedef struct {
   App *app;
-  GtkWidget *win, *provider, *custom, *home, *theme, *accent, *compact;
+  GtkWidget *win, *provider, *custom, *home, *theme, *accent, *sidebar;
+  GtkWidget *sidebar_width, *corners, *compact;
   GtkWidget *block, *httpsfirst, *crosssite, *restore, *updatefilters;
 } SettingsUi;
 
@@ -1538,6 +1583,11 @@ static void settings_apply(SettingsUi *ui) {
   g_free(app->settings.accent);
   app->settings.theme = g_strdup(theme == 0 ? "dark" : "light");
   app->settings.accent = g_strdup(ACCENTS[accent < G_N_ELEMENTS(ACCENTS) ? accent : 0]);
+  guint side = gtk_drop_down_get_selected(GTK_DROP_DOWN(ui->sidebar));
+  g_free(app->settings.sidebar);
+  app->settings.sidebar = g_strdup(side == 1 ? "right" : "left");
+  app->settings.sidebar_width = (int)gtk_spin_button_get_value(GTK_SPIN_BUTTON(ui->sidebar_width));
+  app->settings.corners = (int)gtk_spin_button_get_value(GTK_SPIN_BUTTON(ui->corners));
   app->settings.compact = gtk_check_button_get_active(GTK_CHECK_BUTTON(ui->compact));
   app->settings.block = gtk_check_button_get_active(GTK_CHECK_BUTTON(ui->block));
   app->settings.httpsfirst = gtk_check_button_get_active(GTK_CHECK_BUTTON(ui->httpsfirst));
@@ -1546,6 +1596,7 @@ static void settings_apply(SettingsUi *ui) {
   app->settings.updatefilters = gtk_check_button_get_active(GTK_CHECK_BUTTON(ui->updatefilters));
   app->settings.intro_done = TRUE;
   apply_theme(app);
+  apply_sidebar(app);
   settings_save(app);
   apply_filter(app, app->settings.block);
   WebKitCookieManager *cookie =
@@ -1643,6 +1694,23 @@ static void settings_dialog(App *app, gboolean intro) {
   ui->compact = gtk_check_button_new_with_label("Compact layout");
   gtk_check_button_set_active(GTK_CHECK_BUTTON(ui->compact), app->settings.compact);
   gtk_grid_attach(GTK_GRID(grid), ui->compact, 0, row++, 2, 1);
+
+  const char *side_labels[] = {"Left", "Right", NULL};
+  ui->sidebar = gtk_drop_down_new_from_strings(side_labels);
+  gtk_drop_down_set_selected(GTK_DROP_DOWN(ui->sidebar),
+                             g_strcmp0(app->settings.sidebar, "right") == 0 ? 1 : 0);
+  gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Tab sidebar"), 0, row, 1, 1);
+  gtk_grid_attach(GTK_GRID(grid), ui->sidebar, 1, row++, 1, 1);
+
+  ui->sidebar_width = gtk_spin_button_new_with_range(120, 360, 10);
+  gtk_spin_button_set_value(GTK_SPIN_BUTTON(ui->sidebar_width), app->settings.sidebar_width);
+  gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Sidebar width"), 0, row, 1, 1);
+  gtk_grid_attach(GTK_GRID(grid), ui->sidebar_width, 1, row++, 1, 1);
+
+  ui->corners = gtk_spin_button_new_with_range(0, 24, 1);
+  gtk_spin_button_set_value(GTK_SPIN_BUTTON(ui->corners), app->settings.corners);
+  gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Corner radius"), 0, row, 1, 1);
+  gtk_grid_attach(GTK_GRID(grid), ui->corners, 1, row++, 1, 1);
 
   ui->block = gtk_check_button_new_with_label("Block ads and trackers");
   ui->httpsfirst = gtk_check_button_new_with_label("Try HTTPS first");
@@ -1824,16 +1892,15 @@ static void on_activate(GtkApplication *gapp, gpointer data) {
 
   app->list = gtk_list_box_new();
   gtk_list_box_set_selection_mode(GTK_LIST_BOX(app->list), GTK_SELECTION_SINGLE);
-  GtkWidget *scroll = gtk_scrolled_window_new();
-  gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), app->list);
-  gtk_widget_set_size_request(scroll, 200, -1);
+  app->tab_scroll = gtk_scrolled_window_new();
+  gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(app->tab_scroll), app->list);
   app->stack = gtk_stack_new();
   gtk_widget_set_hexpand(app->stack, TRUE);
-  GtkWidget *paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
-  gtk_paned_set_start_child(GTK_PANED(paned), scroll);
-  gtk_paned_set_end_child(GTK_PANED(paned), app->stack);
-  gtk_paned_set_position(GTK_PANED(paned), 200);
-  gtk_window_set_child(GTK_WINDOW(app->window), paned);
+  app->paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+  gtk_paned_set_start_child(GTK_PANED(app->paned), app->tab_scroll);
+  gtk_paned_set_end_child(GTK_PANED(app->paned), app->stack);
+  gtk_paned_set_position(GTK_PANED(app->paned), 180);
+  gtk_window_set_child(GTK_WINDOW(app->window), app->paned);
 
   g_signal_connect(app->list, "row-selected", G_CALLBACK(on_row_selected), app);
   g_signal_connect(app->entry, "activate", G_CALLBACK(on_entry_activate), app);
@@ -1878,6 +1945,7 @@ static void on_activate(GtkApplication *gapp, gpointer data) {
   }
 
   apply_theme(app);
+  apply_sidebar(app);
   restore_tabs(app);
   gtk_window_present(GTK_WINDOW(app->window));
   if (first_run) settings_dialog(app, TRUE);

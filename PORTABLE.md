@@ -41,6 +41,9 @@ Stored as `key=value` lines in `quiet.cfg`:
 | `home` | `about:blank` | page for a new tab |
 | `theme` | `dark` | `dark` or `light` window theme |
 | `accent` | `blue` | `blue`, `purple`, `green`, `orange` or `pink` |
+| `sidebar` | `left` | `left` or `right` tab sidebar |
+| `sidebarwidth` | `180` | sidebar width in pixels, 120 to 360 |
+| `corners` | `10` | corner radius, 0 to 24 (Windows uses round or square) |
 | `compact` | `1` | compact header and tab sidebar |
 | `block` | `1` | block ads and trackers |
 | `httpsfirst` | `1` | use `https://` for bare domains |
@@ -51,8 +54,9 @@ Stored as `key=value` lines in `quiet.cfg`:
 
 On first boot, and once after upgrading from a build without `intro`, Quiet opens
 a small page titled Welcome to Quiet. It shows the keyboard shortcuts and lets the user choose
-the search provider, home page, theme, accent, compact layout, tracker blocking,
-HTTPS first, third-party cookies, session restore and filter updates. Finishing it writes `quiet.cfg` with
+the search provider, home page, theme, accent, sidebar side, width and corner
+radius, compact layout, tracker blocking, HTTPS first, third-party cookies,
+session restore and filter updates. Finishing it writes `quiet.cfg` with
 `intro=1`, so it does not appear again. The same page is reachable later with
 Ctrl+,.
 
@@ -67,7 +71,8 @@ and URLs are tab-separated and sanitised so one record stays on one line.
 ## Appearance
 
 A small Helium-like pass is included: dark theme by default, five accent colors,
-compact header and tab sidebar, and a styled welcome title. All appearance
+a tab sidebar that can sit left or right with an adjustable width, adjustable
+corner radius, compact header, and a styled welcome title. All appearance
 choices are local and need no online service.
 
 ## Keyboard
