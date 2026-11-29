@@ -39,6 +39,9 @@ Stored as `key=value` lines in `quiet.cfg`:
 | --- | --- | --- |
 | `search` | DuckDuckGo | `google`, `ddg`, `bing`, `brave`, or a template with `{q}` |
 | `home` | `about:blank` | page for a new tab |
+| `theme` | `dark` | `dark` or `light` window theme |
+| `accent` | `blue` | `blue`, `purple`, `green`, `orange` or `pink` |
+| `compact` | `1` | compact header and tab sidebar |
 | `block` | `1` | block ads and trackers |
 | `httpsfirst` | `1` | use `https://` for bare domains |
 | `crosssite` | `1` | block third-party cookies |
@@ -48,8 +51,8 @@ Stored as `key=value` lines in `quiet.cfg`:
 
 On first boot, and once after upgrading from a build without `intro`, Quiet opens
 a small page titled Welcome to Quiet. It shows the keyboard shortcuts and lets the user choose
-the search provider, home page, tracker blocking, HTTPS first, third-party
-cookies, session restore and filter updates. Finishing it writes `quiet.cfg` with
+the search provider, home page, theme, accent, compact layout, tracker blocking,
+HTTPS first, third-party cookies, session restore and filter updates. Finishing it writes `quiet.cfg` with
 `intro=1`, so it does not appear again. The same page is reachable later with
 Ctrl+,.
 
@@ -60,6 +63,12 @@ document start) and `allow.tsv` (host + optional path prefix where blocking is
 off). All are in the user's config directory
 (`$XDG_CONFIG_HOME/quiet` on Linux, `%LOCALAPPDATA%\\Quiet` on Windows). Titles
 and URLs are tab-separated and sanitised so one record stays on one line.
+
+## Appearance
+
+A small Helium-like pass is included: dark theme by default, five accent colors,
+compact header and tab sidebar, and a styled welcome title. All appearance
+choices are local and need no online service.
 
 ## Keyboard
 

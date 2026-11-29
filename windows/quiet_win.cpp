@@ -15,6 +15,7 @@
 #include <WebView2.h>
 #include <winhttp.h>
 #include <bcrypt.h>
+#include <dwmapi.h>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -31,6 +32,14 @@
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "dwmapi.lib")
+
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -40,12 +49,10 @@ namespace {
 constexpr wchar_t kWindowClass[] = L"QuietMainWindow";
 constexpr wchar_t kListClass[] = L"QuietListDialog";
 constexpr wchar_t kSettingsClass[] = L"QuietSettingsDialog";
-constexpr int kBarHeight = 36;
-constexpr int kTabColumnWidth = 200;
 constexpr int kFindHeight = 28;
 
 const wchar_t* kIntroText =
-    L"Welcome to Quiet. Pick a few defaults; change them later with Ctrl+,.\n"
+    L"Pick a few defaults; change them later with Ctrl+,.\n"
     L"Ctrl+T new tab, Ctrl+W close, Ctrl+Shift+T reopen, Ctrl+L or Alt+D address\n"
     L"Ctrl+R or F5 reload, Alt+Left/Right back and forward, Ctrl+F find\n"
     L"Ctrl+D bookmark, Ctrl+H history, Ctrl+Shift+B bookmarks, Ctrl+J downloads\n"
@@ -81,11 +88,17 @@ enum : int {
   IDC_RESTORE = 607,
   IDC_UPDATEFILTERS = 608,
   IDC_CHECKNOW = 609,
+  IDC_THEME = 610,
+  IDC_ACCENT = 611,
+  IDC_COMPACT = 612,
 };
 
 struct Config {
   std::wstring search = L"ddg";
   std::wstring home = L"about:blank";
+  std::wstring theme = L"dark";
+  std::wstring accent = L"blue";
+  bool compact = true;
   bool block = true;
   bool httpsfirst = true;
   bool crosssite = true;
@@ -144,6 +157,31 @@ std::unordered_set<std::wstring> g_hosts;
 std::vector<Allow> g_allow;
 std::wstring g_injected;
 std::wstring g_findTerm;
+
+COLORREF AccentColor() {
+  if (g_cfg.accent == L"purple") return RGB(139, 92, 246);
+  if (g_cfg.accent == L"green") return RGB(22, 163, 74);
+  if (g_cfg.accent == L"orange") return RGB(249, 115, 22);
+  if (g_cfg.accent == L"pink") return RGB(236, 72, 153);
+  return RGB(52, 104, 255);
+}
+
+void ApplyWindowTheme(HWND hwnd) {
+  if (!hwnd) return;
+  BOOL dark = g_cfg.theme == L"dark";
+  COLORREF accent = AccentColor();
+  DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
+  DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &accent, sizeof accent);
+  RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
+
+void ApplyTheme() {
+  ApplyWindowTheme(g_app.window);
+  ApplyWindowTheme(g_app.dialog);
+}
+
+int BarHeight() { return g_cfg.compact ? 30 : 36; }
+int TabWidth() { return g_cfg.compact ? 170 : 200; }
 
 // ---------------------------------------------------------------- utilities
 
@@ -305,6 +343,10 @@ void LoadConfig() {
     std::wstring value = Trim(line.substr(eq + 1));
     if (key == L"search") g_cfg.search = value.empty() ? L"ddg" : value;
     else if (key == L"home") g_cfg.home = value;
+    else if (key == L"theme" && (value == L"dark" || value == L"light")) g_cfg.theme = value;
+    else if (key == L"accent" && (value == L"blue" || value == L"purple" ||
+             value == L"green" || value == L"orange" || value == L"pink")) g_cfg.accent = value;
+    else if (key == L"compact") g_cfg.compact = value == L"1" || Lower(value) == L"true";
     else if (key == L"block") g_cfg.block = value == L"1" || Lower(value) == L"true";
     else if (key == L"httpsfirst") g_cfg.httpsfirst = value == L"1" || Lower(value) == L"true";
     else if (key == L"crosssite") g_cfg.crosssite = value == L"1" || Lower(value) == L"true";
@@ -319,6 +361,9 @@ void SaveConfig() {
   std::vector<std::wstring> lines = {
       L"search=" + g_cfg.search,
       L"home=" + g_cfg.home,
+      L"theme=" + g_cfg.theme,
+      L"accent=" + g_cfg.accent,
+      std::wstring(L"compact=") + (g_cfg.compact ? L"1" : L"0"),
       std::wstring(L"block=") + (g_cfg.block ? L"1" : L"0"),
       std::wstring(L"httpsfirst=") + (g_cfg.httpsfirst ? L"1" : L"0"),
       std::wstring(L"crosssite=") + (g_cfg.crosssite ? L"1" : L"0"),
@@ -794,13 +839,14 @@ void Layout() {
   int width = rc.right - rc.left;
   int height = rc.bottom - rc.top - (g_app.findVisible ? kFindHeight : 0);
 
-  MoveWindow(g_app.address, 8, 4, width - 16, kBarHeight - 8, TRUE);
-  MoveWindow(g_app.tabList, 0, kBarHeight, kTabColumnWidth, height - kBarHeight, TRUE);
+  int bar = BarHeight(), tabs = TabWidth();
+  MoveWindow(g_app.address, 8, 4, width - 16, bar - 8, TRUE);
+  MoveWindow(g_app.tabList, 0, bar, tabs, height - bar, TRUE);
   if (g_app.find) {
-    MoveWindow(g_app.find, kTabColumnWidth + 4, height + 2, width - kTabColumnWidth - 8, 24, TRUE);
+    MoveWindow(g_app.find, tabs + 4, height + 2, width - tabs - 8, 24, TRUE);
   }
 
-  RECT full{kTabColumnWidth, kBarHeight, width, height};
+  RECT full{tabs, bar, width, height};
   Tab* second = SecondTab();
   bool split = g_app.split && second;
   for (auto& t : g_app.tabs) {
@@ -1184,10 +1230,16 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
   switch (msg) {
     case WM_CREATE: {
       HINSTANCE instance = ((CREATESTRUCT*)lParam)->hInstance;
-      int dy = g_app.intro ? 124 : 0;
+      ApplyWindowTheme(hwnd);
+      int dy = g_app.intro ? 136 : 0;
       if (g_app.intro) {
+        HFONT font = CreateFontW(-18, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET,
+            0, 0, DEFAULT_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        HWND title = CreateWindowExW(0, L"STATIC", L"Welcome to Quiet",
+            WS_CHILD | WS_VISIBLE | SS_LEFT, 16, 12, 468, 26, hwnd, nullptr, instance, nullptr);
+        SendMessageW(title, WM_SETFONT, (WPARAM)font, TRUE);
         CreateWindowExW(0, L"STATIC", kIntroText, WS_CHILD | WS_VISIBLE | SS_LEFT,
-            16, 14, 468, 106, hwnd, nullptr, instance, nullptr);
+            16, 44, 468, 88, hwnd, nullptr, instance, nullptr);
       }
       const wchar_t* providers[] = {L"Google", L"DuckDuckGo", L"Bing", L"Brave"};
       HWND combo = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
@@ -1217,18 +1269,38 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
       label(16, 47, 130, L"Custom template:");
       edit(IDC_HOME, 74, g_cfg.home.c_str());
       label(16, 77, 130, L"New tab page:");
-      check(IDC_BLOCK, 108, L"Block ads and trackers", g_cfg.block);
-      check(IDC_HTTPSFIRST, 132, L"Try HTTPS first", g_cfg.httpsfirst);
-      check(IDC_CROSSSITE, 156, L"Block third-party cookies", g_cfg.crosssite);
-      check(IDC_RESTORE, 180, L"Restore previous session", g_cfg.restore);
-      check(IDC_UPDATEFILTERS, 204, L"Check daily for filter updates", g_cfg.updatefilters);
+
+      HWND theme = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
+          150, 104 + dy, 140, 160, hwnd, (HMENU)IDC_THEME, instance, nullptr);
+      SendMessageW(theme, CB_ADDSTRING, 0, (LPARAM)L"Dark");
+      SendMessageW(theme, CB_ADDSTRING, 0, (LPARAM)L"Light");
+      SendMessageW(theme, CB_SETCURSEL, g_cfg.theme == L"light" ? 1 : 0, 0);
+      label(16, 107, 130, L"Theme:");
+      HWND accent = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
+          310, 104 + dy, 170, 160, hwnd, (HMENU)IDC_ACCENT, instance, nullptr);
+      const wchar_t* accents[] = {L"Blue", L"Purple", L"Green", L"Orange", L"Pink"};
+      int accentIndex = 0;
+      for (const wchar_t* a : accents) SendMessageW(accent, CB_ADDSTRING, 0, (LPARAM)a);
+      if (g_cfg.accent == L"purple") accentIndex = 1;
+      else if (g_cfg.accent == L"green") accentIndex = 2;
+      else if (g_cfg.accent == L"orange") accentIndex = 3;
+      else if (g_cfg.accent == L"pink") accentIndex = 4;
+      SendMessageW(accent, CB_SETCURSEL, accentIndex, 0);
+      label(276, 107, 130, L"Accent:");
+      check(IDC_COMPACT, 130, L"Compact layout", g_cfg.compact);
+
+      check(IDC_BLOCK, 158, L"Block ads and trackers", g_cfg.block);
+      check(IDC_HTTPSFIRST, 182, L"Try HTTPS first", g_cfg.httpsfirst);
+      check(IDC_CROSSSITE, 206, L"Block third-party cookies", g_cfg.crosssite);
+      check(IDC_RESTORE, 230, L"Restore previous session", g_cfg.restore);
+      check(IDC_UPDATEFILTERS, 254, L"Check daily for filter updates", g_cfg.updatefilters);
       CreateWindowExW(0, L"BUTTON", L"Check now", WS_CHILD | WS_VISIBLE,
-          150, 232 + dy, 120, 26, hwnd, (HMENU)IDC_CHECKNOW, instance, nullptr);
+          150, 282 + dy, 120, 26, hwnd, (HMENU)IDC_CHECKNOW, instance, nullptr);
       CreateWindowExW(0, L"BUTTON", g_app.intro ? L"Finish" : L"OK",
           WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
-          250, 270 + dy, 90, 26, hwnd, (HMENU)IDOK, instance, nullptr);
+          250, 320 + dy, 90, 26, hwnd, (HMENU)IDOK, instance, nullptr);
       HWND cancel = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE,
-          350, 270 + dy, 90, 26, hwnd, (HMENU)IDCANCEL, instance, nullptr);
+          350, 320 + dy, 90, 26, hwnd, (HMENU)IDCANCEL, instance, nullptr);
       if (g_app.intro) ShowWindow(cancel, SW_HIDE);
       return 0;
     }
@@ -1258,6 +1330,13 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         if (*buf) g_app.dlgCfg.search = buf;
         GetWindowTextW(GetDlgItem(hwnd, IDC_HOME), buf, 2048);
         g_app.dlgCfg.home = *buf ? buf : L"about:blank";
+        int themeIndex = (int)SendMessageW(GetDlgItem(hwnd, IDC_THEME), CB_GETCURSEL, 0, 0);
+        g_app.dlgCfg.theme = themeIndex == 1 ? L"light" : L"dark";
+        const wchar_t* accentValues[] = {L"blue", L"purple", L"green", L"orange", L"pink"};
+        int accentIndex = (int)SendMessageW(GetDlgItem(hwnd, IDC_ACCENT), CB_GETCURSEL, 0, 0);
+        if (accentIndex < 0 || accentIndex > 4) accentIndex = 0;
+        g_app.dlgCfg.accent = accentValues[accentIndex];
+        g_app.dlgCfg.compact = SendMessageW(GetDlgItem(hwnd, IDC_COMPACT), BM_GETCHECK, 0, 0) == BST_CHECKED;
         g_app.dlgCfg.block = SendMessageW(GetDlgItem(hwnd, IDC_BLOCK), BM_GETCHECK, 0, 0) == BST_CHECKED;
         g_app.dlgCfg.httpsfirst = SendMessageW(GetDlgItem(hwnd, IDC_HTTPSFIRST), BM_GETCHECK, 0, 0) == BST_CHECKED;
         g_app.dlgCfg.crosssite = SendMessageW(GetDlgItem(hwnd, IDC_CROSSSITE), BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -1341,7 +1420,7 @@ void OpenSettings(bool intro) {
   g_app.dlgCfg = g_cfg;
   g_app.intro = intro;
   HWND dialog = CreateDialogWindow(GetModuleHandleW(nullptr), kSettingsClass,
-      intro ? L"Welcome to Quiet" : L"Quiet settings", 500, intro ? 430 : 320);
+      intro ? L"Welcome to Quiet" : L"Quiet settings", 500, intro ? 510 : 380);
   if (!dialog) return;
   g_app.dialog = nullptr;
   ModalLoop(dialog);
@@ -1350,6 +1429,8 @@ void OpenSettings(bool intro) {
   g_cfg = g_app.dlgCfg;
   if (intro) g_cfg.introDone = true;
   SaveConfig();
+  ApplyTheme();
+  Layout();
   LoadRules();
   ApplyPrivacy();
   ReinjectScripts();
@@ -1567,6 +1648,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
   MaybeUpdateFilters();
   LoadRules();
   if (!CreateMainWindow(instance, show)) return 1;
+  ApplyTheme();
   StartWebView();
   if (first_run) OpenSettings(true);
 

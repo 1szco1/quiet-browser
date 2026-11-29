@@ -23,7 +23,9 @@ typedef struct App App;
 typedef struct {
   char *search;
   char *home;
-  gboolean block, httpsfirst, crosssite, restore, updatefilters, intro_done;
+  char *theme;
+  char *accent;
+  gboolean block, httpsfirst, crosssite, restore, updatefilters, intro_done, compact;
 } Settings;
 
 typedef struct {
@@ -46,6 +48,7 @@ struct App {
   char *dir, *filter_sha;
   WebKitUserContentFilter *filter;
   WebKitUserScript *script;
+  GtkCssProvider *css;
   gboolean split, active_side, download_wired, fetching;
   int next_id;
 };
@@ -547,9 +550,48 @@ static const char *search_template(const char *v) {
   return strstr(v, "{q}") ? v : "https://duckduckgo.com/?q={q}";
 }
 
+static const char *accent_color(const char *v) {
+  if (g_strcmp0(v, "purple") == 0) return "#8b5cf6";
+  if (g_strcmp0(v, "green") == 0) return "#16a34a";
+  if (g_strcmp0(v, "orange") == 0) return "#f97316";
+  if (g_strcmp0(v, "pink") == 0) return "#ec4899";
+  return "#3468ff";
+}
+
+static void apply_theme(App *app) {
+  gboolean dark = g_strcmp0(app->settings.theme, "light") != 0;
+  g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", dark, NULL);
+  const char *accent = accent_color(app->settings.accent);
+  if (app->css) {
+    gtk_style_context_remove_provider_for_display(
+      gdk_display_get_default(), GTK_STYLE_PROVIDER(app->css));
+    g_object_unref(app->css);
+  }
+  app->css = gtk_css_provider_new();
+  char *css = g_strdup_printf(
+    "window { background-color: %s; }"
+    "entry:focus { border-color: %s; }"
+    "list > row:selected { background-color: %s; color: #fff; border-radius: 8px; }"
+    ".welcome-title { font-size: 18px; font-weight: 700; color: %s; }"
+    ".welcome { font-size: 13px; }"
+    ".compact headerbar { min-height: 38px; padding: 2px 6px; }"
+    ".compact list > row { padding: 4px 8px; margin: 1px 6px; border-radius: 8px; }",
+    dark ? "#15171c" : "#f7f8fa", accent, accent, accent);
+  gtk_css_provider_load_from_string(app->css, css);
+  gtk_style_context_add_provider_for_display(
+    gdk_display_get_default(), GTK_STYLE_PROVIDER(app->css),
+    GTK_STYLE_PROVIDER_PRIORITY_USER);
+  g_free(css);
+  if (app->window) {
+    if (app->settings.compact) gtk_widget_add_css_class(app->window, "compact");
+    else gtk_widget_remove_css_class(app->window, "compact");
+  }
+}
+
 static void settings_load(App *app) {
   app->settings = (Settings){g_strdup("ddg"), g_strdup("about:blank"),
-                             TRUE, TRUE, TRUE, TRUE, TRUE, FALSE};
+                             g_strdup("dark"), g_strdup("blue"),
+                             TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE};
   char *path = cfg_path("quiet.cfg"), *text = NULL;
   if (g_file_get_contents(path, &text, NULL, NULL)) {
     char **lines = g_strsplit(text, "\n", -1);
@@ -568,7 +610,19 @@ static void settings_load(App *app) {
         } else if (g_strcmp0(key, "home") == 0 && *val) {
           g_free(app->settings.home);
           app->settings.home = tsv_field(val);
-        } else if (g_strcmp0(key, "block") == 0)
+        } else if (g_strcmp0(key, "theme") == 0 &&
+                   (g_strcmp0(val, "dark") == 0 || g_strcmp0(val, "light") == 0)) {
+          g_free(app->settings.theme);
+          app->settings.theme = g_strdup(val);
+        } else if (g_strcmp0(key, "accent") == 0 &&
+                   (g_strcmp0(val, "blue") == 0 || g_strcmp0(val, "purple") == 0 ||
+                    g_strcmp0(val, "green") == 0 || g_strcmp0(val, "orange") == 0 ||
+                    g_strcmp0(val, "pink") == 0)) {
+          g_free(app->settings.accent);
+          app->settings.accent = g_strdup(val);
+        } else if (g_strcmp0(key, "compact") == 0)
+          app->settings.compact = cfg_bool(val, app->settings.compact);
+        else if (g_strcmp0(key, "block") == 0)
           app->settings.block = cfg_bool(val, app->settings.block);
         else if (g_strcmp0(key, "httpsfirst") == 0)
           app->settings.httpsfirst = cfg_bool(val, app->settings.httpsfirst);
@@ -595,13 +649,19 @@ static void settings_save(App *app) {
   if (f) {
     char *search = tsv_field(app->settings.search);
     char *home = tsv_field(app->settings.home);
-    fprintf(f, "search=%s\nhome=%s\nblock=%d\nhttpsfirst=%d\ncrosssite=%d\n"
-                "restore=%d\nupdatefilters=%d\nintro=%d\n",
-            search, home, app->settings.block, app->settings.httpsfirst,
+    char *theme = tsv_field(app->settings.theme);
+    char *accent = tsv_field(app->settings.accent);
+    fprintf(f, "search=%s\nhome=%s\ntheme=%s\naccent=%s\ncompact=%d\n"
+                "block=%d\nhttpsfirst=%d\ncrosssite=%d\nrestore=%d\n"
+                "updatefilters=%d\nintro=%d\n",
+            search, home, theme, accent, app->settings.compact,
+            app->settings.block, app->settings.httpsfirst,
             app->settings.crosssite, app->settings.restore,
             app->settings.updatefilters, app->settings.intro_done);
     g_free(search);
     g_free(home);
+    g_free(theme);
+    g_free(accent);
     fclose(f);
   }
   g_free(path);
@@ -1449,11 +1509,12 @@ static const char *INTRO_TEXT =
 
 typedef struct {
   App *app;
-  GtkWidget *win, *provider, *custom, *home;
+  GtkWidget *win, *provider, *custom, *home, *theme, *accent, *compact;
   GtkWidget *block, *httpsfirst, *crosssite, *restore, *updatefilters;
 } SettingsUi;
 
 static const char *PROVIDERS[] = {"ddg", "google", "bing", "brave", "custom"};
+static const char *ACCENTS[] = {"blue", "purple", "green", "orange", "pink"};
 
 static void settings_ui_free(GtkWindow *win, gpointer data) {
   (void)win;
@@ -1471,12 +1532,20 @@ static void settings_apply(SettingsUi *ui) {
   g_free(app->settings.home);
   const char *home = gtk_editable_get_text(GTK_EDITABLE(ui->home));
   app->settings.home = tsv_field(*home ? home : "about:blank");
+  guint theme = gtk_drop_down_get_selected(GTK_DROP_DOWN(ui->theme));
+  guint accent = gtk_drop_down_get_selected(GTK_DROP_DOWN(ui->accent));
+  g_free(app->settings.theme);
+  g_free(app->settings.accent);
+  app->settings.theme = g_strdup(theme == 0 ? "dark" : "light");
+  app->settings.accent = g_strdup(ACCENTS[accent < G_N_ELEMENTS(ACCENTS) ? accent : 0]);
+  app->settings.compact = gtk_check_button_get_active(GTK_CHECK_BUTTON(ui->compact));
   app->settings.block = gtk_check_button_get_active(GTK_CHECK_BUTTON(ui->block));
   app->settings.httpsfirst = gtk_check_button_get_active(GTK_CHECK_BUTTON(ui->httpsfirst));
   app->settings.crosssite = gtk_check_button_get_active(GTK_CHECK_BUTTON(ui->crosssite));
   app->settings.restore = gtk_check_button_get_active(GTK_CHECK_BUTTON(ui->restore));
   app->settings.updatefilters = gtk_check_button_get_active(GTK_CHECK_BUTTON(ui->updatefilters));
   app->settings.intro_done = TRUE;
+  apply_theme(app);
   settings_save(app);
   apply_filter(app, app->settings.block);
   WebKitCookieManager *cookie =
@@ -1517,10 +1586,17 @@ static void settings_dialog(App *app, gboolean intro) {
   gtk_widget_set_margin_top(box, 12);
   gtk_widget_set_margin_bottom(box, 12);
   if (intro) {
-    GtkWidget *welcome = gtk_label_new(INTRO_TEXT);
-    gtk_label_set_wrap(GTK_LABEL(welcome), TRUE);
-    gtk_label_set_xalign(GTK_LABEL(welcome), 0.0);
+    GtkWidget *welcome = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    GtkWidget *title = gtk_label_new("Welcome to Quiet");
+    GtkWidget *body = gtk_label_new(INTRO_TEXT);
+    gtk_widget_add_css_class(title, "welcome-title");
+    gtk_widget_add_css_class(body, "welcome");
+    gtk_label_set_wrap(GTK_LABEL(body), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(title), 0.0);
+    gtk_label_set_xalign(GTK_LABEL(body), 0.0);
     gtk_widget_set_margin_bottom(welcome, 6);
+    gtk_box_append(GTK_BOX(welcome), title);
+    gtk_box_append(GTK_BOX(welcome), body);
     gtk_box_append(GTK_BOX(box), welcome);
   }
   GtkWidget *grid = gtk_grid_new();
@@ -1548,6 +1624,25 @@ static void settings_dialog(App *app, gboolean intro) {
   gtk_editable_set_text(GTK_EDITABLE(ui->home), app->settings.home);
   gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Home page"), 0, row, 1, 1);
   gtk_grid_attach(GTK_GRID(grid), ui->home, 1, row++, 1, 1);
+
+  const char *theme_labels[] = {"Dark", "Light", NULL};
+  ui->theme = gtk_drop_down_new_from_strings(theme_labels);
+  gtk_drop_down_set_selected(GTK_DROP_DOWN(ui->theme),
+                             g_strcmp0(app->settings.theme, "light") == 0 ? 1 : 0);
+  gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Theme"), 0, row, 1, 1);
+  gtk_grid_attach(GTK_GRID(grid), ui->theme, 1, row++, 1, 1);
+
+  const char *accent_labels[] = {"Blue", "Purple", "Green", "Orange", "Pink", NULL};
+  ui->accent = gtk_drop_down_new_from_strings(accent_labels);
+  for (guint i = 0; i < G_N_ELEMENTS(ACCENTS); i++)
+    if (g_strcmp0(app->settings.accent, ACCENTS[i]) == 0)
+      gtk_drop_down_set_selected(GTK_DROP_DOWN(ui->accent), i);
+  gtk_grid_attach(GTK_GRID(grid), gtk_label_new("Accent"), 0, row, 1, 1);
+  gtk_grid_attach(GTK_GRID(grid), ui->accent, 1, row++, 1, 1);
+
+  ui->compact = gtk_check_button_new_with_label("Compact layout");
+  gtk_check_button_set_active(GTK_CHECK_BUTTON(ui->compact), app->settings.compact);
+  gtk_grid_attach(GTK_GRID(grid), ui->compact, 0, row++, 2, 1);
 
   ui->block = gtk_check_button_new_with_label("Block ads and trackers");
   ui->httpsfirst = gtk_check_button_new_with_label("Try HTTPS first");
@@ -1782,6 +1877,7 @@ static void on_activate(GtkApplication *gapp, gpointer data) {
     g_free(name);
   }
 
+  apply_theme(app);
   restore_tabs(app);
   gtk_window_present(GTK_WINDOW(app->window));
   if (first_run) settings_dialog(app, TRUE);
