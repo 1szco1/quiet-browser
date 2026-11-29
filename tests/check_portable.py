@@ -9,7 +9,7 @@ WINDOWS = (ROOT / "windows" / "quiet_win.cpp").read_text(errors="ignore")
 SPEC = (ROOT / "PORTABLE.md").read_text(errors="ignore")
 
 KEYS = ["search=", "home=", "block", "httpsfirst", "crosssite", "restore",
-        "updatefilters"]
+        "updatefilters", "intro="]
 SPEC_KEYS = [key.rstrip("=") for key in KEYS]
 FILES = ["history.tsv", "bookmarks.tsv", "downloads.tsv", "session.tsv",
          "filters.txt", "rules.txt", "scripts.js", "allow.tsv"]
@@ -19,16 +19,17 @@ ACTIONS = [
     "forward", "find", "bookmark", "history", "downloads", "reading mode",
     "hide element", "split view", "settings",
 ]
+INTRO = ["welcome to quiet", "ctrl+t", "ctrl+shift+t", "ctrl+,"]
 
 errors = []
 for label, source in (("Linux", LINUX), ("Windows", WINDOWS)):
-    for item in KEYS + FILES + ACTIONS + PROVIDERS:
+    for item in KEYS + FILES + ACTIONS + PROVIDERS + INTRO:
         if item.lower() not in source.lower():
             errors.append(f"{label}: missing {item}")
     if len(source) > 120_000:
         errors.append(f"{label}: source too large ({len(source)} bytes)")
 
-for item in SPEC_KEYS + FILES + ACTIONS + PROVIDERS:
+for item in SPEC_KEYS + FILES + ACTIONS + PROVIDERS + INTRO + ["first boot"]:
     if item.lower() not in SPEC.lower():
         errors.append(f"PORTABLE.md: missing {item}")
 

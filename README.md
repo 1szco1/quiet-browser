@@ -3,7 +3,7 @@
 A small, quiet browser: tabs down the left, one address field, the page.
 Quiet is a fork of **Search** by **Office Commun** (MIT). See [NOTICE.md](NOTICE.md).
 
-Status: **v0.2.0 portable parity: local settings, privacy blocking, history, bookmarks, downloads, find, reading mode, hide-element, split view and full keybinds on Linux and Windows. No telemetry.**
+Status: **v0.2.1 portable parity: local settings, privacy blocking, history, bookmarks, downloads, find, reading mode, hide-element, split view and full keybinds on Linux and Windows. First boot opens a short welcome page with the binds and a few choices. No telemetry.**
 
 ## What works
 - Tabs in a left column, session restore and reopen-closed-tab

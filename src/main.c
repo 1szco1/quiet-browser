@@ -23,7 +23,7 @@ typedef struct App App;
 typedef struct {
   char *search;
   char *home;
-  gboolean block, httpsfirst, crosssite, restore, updatefilters;
+  gboolean block, httpsfirst, crosssite, restore, updatefilters, intro_done;
 } Settings;
 
 typedef struct {
@@ -549,7 +549,7 @@ static const char *search_template(const char *v) {
 
 static void settings_load(App *app) {
   app->settings = (Settings){g_strdup("ddg"), g_strdup("about:blank"),
-                             TRUE, TRUE, TRUE, TRUE, TRUE};
+                             TRUE, TRUE, TRUE, TRUE, TRUE, FALSE};
   char *path = cfg_path("quiet.cfg"), *text = NULL;
   if (g_file_get_contents(path, &text, NULL, NULL)) {
     char **lines = g_strsplit(text, "\n", -1);
@@ -578,6 +578,8 @@ static void settings_load(App *app) {
           app->settings.restore = cfg_bool(val, app->settings.restore);
         else if (g_strcmp0(key, "updatefilters") == 0)
           app->settings.updatefilters = cfg_bool(val, app->settings.updatefilters);
+        else if (g_strcmp0(key, "intro") == 0)
+          app->settings.intro_done = cfg_bool(val, FALSE);
       }
       g_strfreev(kv);
     }
@@ -594,10 +596,10 @@ static void settings_save(App *app) {
     char *search = tsv_field(app->settings.search);
     char *home = tsv_field(app->settings.home);
     fprintf(f, "search=%s\nhome=%s\nblock=%d\nhttpsfirst=%d\ncrosssite=%d\n"
-                "restore=%d\nupdatefilters=%d\n",
+                "restore=%d\nupdatefilters=%d\nintro=%d\n",
             search, home, app->settings.block, app->settings.httpsfirst,
             app->settings.crosssite, app->settings.restore,
-            app->settings.updatefilters);
+            app->settings.updatefilters, app->settings.intro_done);
     g_free(search);
     g_free(home);
     fclose(f);
@@ -1437,6 +1439,14 @@ static void list_dialog(App *app, const char *title, const char *name, gboolean 
 
 /* --- settings dialog ----------------------------------------------------- */
 
+static const char *INTRO_TEXT =
+  "Welcome to Quiet. Pick a few defaults; change them later with Ctrl+,.\n"
+  "Shortcuts: Ctrl+T new tab, Ctrl+W close tab, Ctrl+Shift+T reopen tab, "
+  "Ctrl+L or Alt+D address, Ctrl+R or F5 reload, Alt+Left/Right back and "
+  "forward, Ctrl+F find, Ctrl+D bookmark, Ctrl+H history, Ctrl+Shift+B "
+  "bookmarks, Ctrl+J downloads, Ctrl+Shift+R reading mode, Ctrl+Shift+H "
+  "hide element, Ctrl+Shift+S split view, Ctrl+, settings.";
+
 typedef struct {
   App *app;
   GtkWidget *win, *provider, *custom, *home;
@@ -1466,6 +1476,7 @@ static void settings_apply(SettingsUi *ui) {
   app->settings.crosssite = gtk_check_button_get_active(GTK_CHECK_BUTTON(ui->crosssite));
   app->settings.restore = gtk_check_button_get_active(GTK_CHECK_BUTTON(ui->restore));
   app->settings.updatefilters = gtk_check_button_get_active(GTK_CHECK_BUTTON(ui->updatefilters));
+  app->settings.intro_done = TRUE;
   settings_save(app);
   apply_filter(app, app->settings.block);
   WebKitCookieManager *cookie =
@@ -1490,13 +1501,14 @@ static void settings_check_now(GtkButton *b, gpointer data) {
   fetch_filters(ui->app);
 }
 
-static void settings_dialog(App *app) {
+static void settings_dialog(App *app, gboolean intro) {
   SettingsUi *ui = g_new0(SettingsUi, 1);
   ui->app = app;
   ui->win = gtk_window_new();
-  gtk_window_set_title(GTK_WINDOW(ui->win), "Quiet settings");
+  gtk_window_set_title(GTK_WINDOW(ui->win), intro ? "Welcome to Quiet" : "Quiet settings");
   gtk_window_set_transient_for(GTK_WINDOW(ui->win), GTK_WINDOW(app->window));
-  gtk_window_set_default_size(GTK_WINDOW(ui->win), 420, -1);
+  gtk_window_set_default_size(GTK_WINDOW(ui->win), intro ? 520 : 420, -1);
+  if (intro) gtk_window_set_modal(GTK_WINDOW(ui->win), TRUE);
   g_signal_connect(ui->win, "destroy", G_CALLBACK(settings_ui_free), ui);
 
   GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
@@ -1504,6 +1516,13 @@ static void settings_dialog(App *app) {
   gtk_widget_set_margin_end(box, 12);
   gtk_widget_set_margin_top(box, 12);
   gtk_widget_set_margin_bottom(box, 12);
+  if (intro) {
+    GtkWidget *welcome = gtk_label_new(INTRO_TEXT);
+    gtk_label_set_wrap(GTK_LABEL(welcome), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(welcome), 0.0);
+    gtk_widget_set_margin_bottom(welcome, 6);
+    gtk_box_append(GTK_BOX(box), welcome);
+  }
   GtkWidget *grid = gtk_grid_new();
   gtk_grid_set_row_spacing(GTK_GRID(grid), 6);
   gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
@@ -1550,7 +1569,8 @@ static void settings_dialog(App *app) {
   GtkWidget *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
   GtkWidget *check = gtk_button_new_with_label("Check now");
   GtkWidget *cancel = gtk_button_new_with_label("Cancel");
-  GtkWidget *ok = gtk_button_new_with_label("Save");
+  GtkWidget *ok = gtk_button_new_with_label(intro ? "Finish" : "Save");
+  if (intro) gtk_widget_set_visible(cancel, FALSE);
   g_signal_connect(check, "clicked", G_CALLBACK(settings_check_now), ui);
   g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(gtk_window_destroy), ui->win);
   g_signal_connect(ok, "clicked", G_CALLBACK(settings_ok), ui);
@@ -1621,7 +1641,7 @@ static void do_action(const char *name, App *app) {
     }
     set_status(app, app->split ? "Split view on" : "Split view off");
   }
-  else if (!g_strcmp0(name, "settings")) settings_dialog(app);
+  else if (!g_strcmp0(name, "settings")) settings_dialog(app, FALSE);
 }
 
 static void on_action(GSimpleAction *a, GVariant *v, gpointer data) {
@@ -1662,6 +1682,7 @@ static void on_activate(GtkApplication *gapp, gpointer data) {
   app->tabs = g_ptr_array_new();
   app->closed = g_ptr_array_new();
   settings_load(app);
+  gboolean first_run = !app->settings.intro_done;
 
   WebKitNetworkSession *session = webkit_network_session_get_default();
   webkit_network_session_set_itp_enabled(session, TRUE);
@@ -1763,7 +1784,8 @@ static void on_activate(GtkApplication *gapp, gpointer data) {
 
   restore_tabs(app);
   gtk_window_present(GTK_WINDOW(app->window));
-  maybe_update_filters(app);
+  if (first_run) settings_dialog(app, TRUE);
+  else maybe_update_filters(app);
 }
 
 int main(int argc, char **argv) {

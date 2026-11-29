@@ -44,6 +44,14 @@ Stored as `key=value` lines in `quiet.cfg`:
 | `crosssite` | `1` | block third-party cookies |
 | `restore` | `1` | restore the previous session |
 | `updatefilters` | `1` | check daily for verified filter-list updates |
+| `intro` | `0` | welcome page completed; set to `1` after first boot |
+
+On first boot, and once after upgrading from a build without `intro`, Quiet opens
+a small page titled Welcome to Quiet. It shows the keyboard shortcuts and lets the user choose
+the search provider, home page, tracker blocking, HTTPS first, third-party
+cookies, session restore and filter updates. Finishing it writes `quiet.cfg` with
+`intro=1`, so it does not appear again. The same page is reachable later with
+Ctrl+,.
 
 Other local files: `history.tsv`, `bookmarks.tsv`, `downloads.tsv`, `session.tsv`,
 `filters.txt` (verified downloaded snapshot), `rules.txt` (custom host rule per

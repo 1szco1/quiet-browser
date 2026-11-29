@@ -44,6 +44,13 @@ constexpr int kBarHeight = 36;
 constexpr int kTabColumnWidth = 200;
 constexpr int kFindHeight = 28;
 
+const wchar_t* kIntroText =
+    L"Welcome to Quiet. Pick a few defaults; change them later with Ctrl+,.\n"
+    L"Ctrl+T new tab, Ctrl+W close, Ctrl+Shift+T reopen, Ctrl+L or Alt+D address\n"
+    L"Ctrl+R or F5 reload, Alt+Left/Right back and forward, Ctrl+F find\n"
+    L"Ctrl+D bookmark, Ctrl+H history, Ctrl+Shift+B bookmarks, Ctrl+J downloads\n"
+    L"Ctrl+Shift+R reading mode, Ctrl+Shift+H hide element, Ctrl+Shift+S split view\n";
+
 enum : int {
   IDC_ADDRESS = 101,
   IDC_TABLIST = 102,
@@ -84,6 +91,7 @@ struct Config {
   bool crosssite = true;
   bool restore = true;
   bool updatefilters = true;
+  bool introDone = false;
 };
 
 struct Allow {
@@ -123,6 +131,7 @@ struct App {
   bool split = false;
   bool findVisible = false;
   HWND dialog = nullptr;
+  bool intro = false;
   std::vector<std::wstring> listLines;
   std::wstring picked;
   bool pickUrl = false;
@@ -301,6 +310,7 @@ void LoadConfig() {
     else if (key == L"crosssite") g_cfg.crosssite = value == L"1" || Lower(value) == L"true";
     else if (key == L"restore") g_cfg.restore = value == L"1" || Lower(value) == L"true";
     else if (key == L"updatefilters") g_cfg.updatefilters = value == L"1" || Lower(value) == L"true";
+    else if (key == L"intro") g_cfg.introDone = value == L"1" || Lower(value) == L"true";
   }
   if (g_cfg.home.empty()) g_cfg.home = L"about:blank";
 }
@@ -314,6 +324,7 @@ void SaveConfig() {
       std::wstring(L"crosssite=") + (g_cfg.crosssite ? L"1" : L"0"),
       std::wstring(L"restore=") + (g_cfg.restore ? L"1" : L"0"),
       std::wstring(L"updatefilters=") + (g_cfg.updatefilters ? L"1" : L"0"),
+      std::wstring(L"intro=") + (g_cfg.introDone ? L"1" : L"0"),
   };
   WriteLines(L"quiet.cfg", lines);
 }
@@ -1173,9 +1184,14 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
   switch (msg) {
     case WM_CREATE: {
       HINSTANCE instance = ((CREATESTRUCT*)lParam)->hInstance;
+      int dy = g_app.intro ? 124 : 0;
+      if (g_app.intro) {
+        CreateWindowExW(0, L"STATIC", kIntroText, WS_CHILD | WS_VISIBLE | SS_LEFT,
+            16, 14, 468, 106, hwnd, nullptr, instance, nullptr);
+      }
       const wchar_t* providers[] = {L"Google", L"DuckDuckGo", L"Bing", L"Brave"};
       HWND combo = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
-          150, 16, 330, 200, hwnd, (HMENU)IDC_COMBO, instance, nullptr);
+          150, 16 + dy, 330, 200, hwnd, (HMENU)IDC_COMBO, instance, nullptr);
       for (const wchar_t* p : providers) SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)p);
       const wchar_t* custom = g_cfg.search != L"google" && g_cfg.search != L"ddg" &&
                               g_cfg.search != L"bing" && g_cfg.search != L"brave" ? g_cfg.search.c_str() : L"";
@@ -1185,15 +1201,15 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
       else SendMessageW(combo, CB_SETCURSEL, 1, 0);
 
       auto label = [&](int x, int y, int w, const wchar_t* text) {
-        CreateWindowExW(0, L"STATIC", text, WS_CHILD | WS_VISIBLE, x, y, w, 20, hwnd, nullptr, instance, nullptr);
+        CreateWindowExW(0, L"STATIC", text, WS_CHILD | WS_VISIBLE, x, y + dy, w, 20, hwnd, nullptr, instance, nullptr);
       };
       auto edit = [&](int id, int y, const wchar_t* text) {
         return CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", text, WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-            150, y, 330, 22, hwnd, (HMENU)(INT_PTR)id, instance, nullptr);
+            150, y + dy, 330, 22, hwnd, (HMENU)(INT_PTR)id, instance, nullptr);
       };
       auto check = [&](int id, int y, const wchar_t* text, bool on) {
         HWND c = CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            150, y, 330, 20, hwnd, (HMENU)(INT_PTR)id, instance, nullptr);
+            150, y + dy, 330, 20, hwnd, (HMENU)(INT_PTR)id, instance, nullptr);
         SendMessageW(c, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
       };
       label(16, 19, 130, L"Search provider:");
@@ -1207,11 +1223,13 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
       check(IDC_RESTORE, 180, L"Restore previous session", g_cfg.restore);
       check(IDC_UPDATEFILTERS, 204, L"Check daily for filter updates", g_cfg.updatefilters);
       CreateWindowExW(0, L"BUTTON", L"Check now", WS_CHILD | WS_VISIBLE,
-          150, 232, 120, 26, hwnd, (HMENU)IDC_CHECKNOW, instance, nullptr);
-      CreateWindowExW(0, L"BUTTON", L"OK", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
-          250, 270, 90, 26, hwnd, (HMENU)IDOK, instance, nullptr);
-      CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE,
-          350, 270, 90, 26, hwnd, (HMENU)IDCANCEL, instance, nullptr);
+          150, 232 + dy, 120, 26, hwnd, (HMENU)IDC_CHECKNOW, instance, nullptr);
+      CreateWindowExW(0, L"BUTTON", g_app.intro ? L"Finish" : L"OK",
+          WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
+          250, 270 + dy, 90, 26, hwnd, (HMENU)IDOK, instance, nullptr);
+      HWND cancel = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE,
+          350, 270 + dy, 90, 26, hwnd, (HMENU)IDCANCEL, instance, nullptr);
+      if (g_app.intro) ShowWindow(cancel, SW_HIDE);
       return 0;
     }
     case WM_COMMAND: {
@@ -1319,15 +1337,18 @@ void ToggleBookmark() {
   WriteLines(L"bookmarks.tsv", lines);
 }
 
-void OpenSettings() {
+void OpenSettings(bool intro) {
   g_app.dlgCfg = g_cfg;
-  HWND dialog = CreateDialogWindow(GetModuleHandleW(nullptr), kSettingsClass, L"Quiet settings", 500, 320);
+  g_app.intro = intro;
+  HWND dialog = CreateDialogWindow(GetModuleHandleW(nullptr), kSettingsClass,
+      intro ? L"Welcome to Quiet" : L"Quiet settings", 500, intro ? 430 : 320);
   if (!dialog) return;
   g_app.dialog = nullptr;
   ModalLoop(dialog);
   if (g_app.dialog != dialog) return; // cancelled
   g_app.dialog = nullptr;
   g_cfg = g_app.dlgCfg;
+  if (intro) g_cfg.introDone = true;
   SaveConfig();
   LoadRules();
   ApplyPrivacy();
@@ -1404,7 +1425,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case IDM_READING: ToggleReadingMode(); return 0;
         case IDM_HIDE: ToggleHideElement(); return 0;
         case IDM_SPLIT: ToggleSplit(); return 0;
-        case IDM_SETTINGS: OpenSettings(); return 0;
+        case IDM_SETTINGS: OpenSettings(false); return 0;
       }
       break;
 
@@ -1542,10 +1563,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
   if (FAILED(co)) return 1;
 
   LoadConfig();
+  bool first_run = !g_cfg.introDone;
   MaybeUpdateFilters();
   LoadRules();
   if (!CreateMainWindow(instance, show)) return 1;
   StartWebView();
+  if (first_run) OpenSettings(true);
 
   MSG msg;
   while (GetMessageW(&msg, nullptr, 0, 0)) {

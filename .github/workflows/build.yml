@@ -46,9 +46,9 @@ jobs:
           Copy-Item filters dist-win\filters -Recurse
           Copy-Item PORTABLE.md dist-win\
           Copy-Item README.md dist-win\
-          Compress-Archive -Path dist-win\* -DestinationPath quiet-0.2.0-windows.zip
+          Compress-Archive -Path dist-win\* -DestinationPath quiet-0.2.1-windows.zip
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
           name: quiet-windows-x86_64
-          path: quiet-0.2.0-windows.zip
+          path: quiet-0.2.1-windows.zip
