@@ -949,22 +949,25 @@ void RegisterTabEvents(Tab* tab) {
       &tab->resToken);
   tab->web->AddWebResourceRequestedFilter(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
 
-  tab->web->add_DownloadStarting(
-      Callback<ICoreWebView2DownloadStartingEventHandler>(
-          [](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) -> HRESULT {
-            ComPtr<ICoreWebView2DownloadOperation> op;
-            LPWSTR uri = nullptr, path = nullptr;
-            if (SUCCEEDED(args->get_DownloadOperation(&op)) && op) op->get_Uri(&uri);
-            args->get_ResultFilePath(&path);
-            std::wstring file = path ? path : L"download";
-            size_t slash = file.find_last_of(L"\\/");
-            if (slash != std::wstring::npos) file = file.substr(slash + 1);
-            AppendTsv(L"downloads.tsv", file, uri ? uri : L"");
-            CoTaskMemFree(uri);
-            CoTaskMemFree(path);
-            return S_OK;
-          }).Get(),
-      &tab->downToken);
+  ComPtr<ICoreWebView2_4> web4;
+  if (SUCCEEDED(tab->web->QueryInterface(IID_PPV_ARGS(&web4)))) {
+    web4->add_DownloadStarting(
+        Callback<ICoreWebView2DownloadStartingEventHandler>(
+            [](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) -> HRESULT {
+              ComPtr<ICoreWebView2DownloadOperation> op;
+              LPWSTR uri = nullptr, path = nullptr;
+              if (SUCCEEDED(args->get_DownloadOperation(&op)) && op) op->get_Uri(&uri);
+              args->get_ResultFilePath(&path);
+              std::wstring file = path ? path : L"download";
+              size_t slash = file.find_last_of(L"\\/");
+              if (slash != std::wstring::npos) file = file.substr(slash + 1);
+              AppendTsv(L"downloads.tsv", file, uri ? uri : L"");
+              CoTaskMemFree(uri);
+              CoTaskMemFree(path);
+              return S_OK;
+            }).Get(),
+        &tab->downToken);
+  }
 }
 
 void PrepareTab(int id, ICoreWebView2Controller* controller) {
@@ -1427,7 +1430,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 void CreateAccelerators() {
   ACCEL table[] = {
       {FCONTROL | FVIRTKEY, 'T', IDM_NEWTAB},
-      {FCONTROL | FShift | FVIRTKEY, 'T', IDM_REOPEN},
+      {FCONTROL | FSHIFT | FVIRTKEY, 'T', IDM_REOPEN},
       {FCONTROL | FVIRTKEY, 'W', IDM_CLOSETAB},
       {FCONTROL | FVIRTKEY, 'L', IDM_FOCUS},
       {FALT | FVIRTKEY, 'D', IDM_FOCUS},
@@ -1438,11 +1441,11 @@ void CreateAccelerators() {
       {FCONTROL | FVIRTKEY, 'F', IDM_FIND},
       {FCONTROL | FVIRTKEY, 'D', IDM_BOOKMARK},
       {FCONTROL | FVIRTKEY, 'H', IDM_HISTORY},
-      {FCONTROL | FShift | FVIRTKEY, 'B', IDM_BOOKMARKS},
+      {FCONTROL | FSHIFT | FVIRTKEY, 'B', IDM_BOOKMARKS},
       {FCONTROL | FVIRTKEY, 'J', IDM_DOWNLOADS},
-      {FCONTROL | FShift | FVIRTKEY, 'R', IDM_READING},
-      {FCONTROL | FShift | FVIRTKEY, 'H', IDM_HIDE},
-      {FCONTROL | FShift | FVIRTKEY, 'S', IDM_SPLIT},
+      {FCONTROL | FSHIFT | FVIRTKEY, 'R', IDM_READING},
+      {FCONTROL | FSHIFT | FVIRTKEY, 'H', IDM_HIDE},
+      {FCONTROL | FSHIFT | FVIRTKEY, 'S', IDM_SPLIT},
       {FCONTROL | FVIRTKEY, VK_OEM_COMMA, IDM_SETTINGS},
   };
   g_app.accel = CreateAcceleratorTableW(table, (int)(sizeof table / sizeof table[0]));
