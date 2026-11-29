@@ -1,7 +1,7 @@
 {
-  "updated": "2026-11-29T17:07:58+00:00",
-  "sha256": "5709b9b4cc5ac19854dcc0c7102c505650faa2faae177f0b709d0763d727018a",
-  "bytes": 45585,
+  "updated": "2026-11-29T17:19:34+00:00",
+  "sha256": "9b2061e573d6abd51803cb3b9c0c4c8b4fc9ed0a002b5e8398ec680764534e50",
+  "bytes": 45583,
   "rules": 3293,
   "sources": [
     "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt",

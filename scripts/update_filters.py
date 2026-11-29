@@ -82,7 +82,7 @@ def main():
 
     stamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     header = [
-        "! Quiet privacy rules — generated from open-source filter repos.",
+        "! Quiet privacy rules - generated from open-source filter repos.",
         f"! Updated: {stamp}",
         "! Sources: uBlockOrigin/uAssets, EasyPrivacy, EFForg/privacybadger",
         f"! Rules: {len(unique)}",

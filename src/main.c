@@ -1332,7 +1332,7 @@ static void list_fill(ListUi *ui) {
     char **kv = g_strsplit(*p, "\t", 2);
     const char *a = kv[0] ? kv[0] : "";
     const char *b = kv[1] ? kv[1] : a;
-    char *label = g_strdup_printf("%s  —  %s", a, b);
+    char *label = g_strdup_printf("%s  -  %s", a, b);
     GtkWidget *lab = gtk_label_new(label);
     gtk_label_set_xalign(GTK_LABEL(lab), 0.0);
     gtk_label_set_ellipsize(GTK_LABEL(lab), PANGO_ELLIPSIZE_END);
