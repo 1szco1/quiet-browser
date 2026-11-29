@@ -3,7 +3,7 @@
 A small, quiet browser: tabs down the left, one address field, the page.
 Quiet is a fork of **Search** by **Office Commun** (MIT). See [NOTICE.md](NOTICE.md).
 
-Status: **v0.1, early prototype. Linux build tested; Windows build in windows/ (source written, not yet compiled).**
+Status: **v0.1, early prototype. Linux runtime tested; Windows x86_64 build compiled in CI.**
 
 ## What works in 0.1
 - Tabs in a left column, each page in its own WebKit view (created lazily)

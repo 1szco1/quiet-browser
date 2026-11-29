@@ -15,9 +15,10 @@ rewrites the platform and UI layers and does not recompile the code.
    - [ ] passwords: libsecret (GNOME Keyring / KWallet)
    - [ ] dark and light theme, reading mode, hide-element
    - [ ] packaging: Flatpak first, then .deb
-2. **Windows** (source in windows/, not yet compiled): Win32 with WebView2. Pages render with Chromium, not WebKit, so the two builds can differ slightly.
-   - [x] tabs, address field, navigation, shortcuts (source)
-   - [ ] compile and test on Windows 10 and 11
+2. **Windows** (source in windows/): Win32 with WebView2. Pages render with Chromium, not WebKit, so the two builds can differ slightly.
+   - [x] tabs, address field, navigation, shortcuts
+   - [x] compile x86_64 in CI
+   - [ ] manual runtime test on Windows 10 and 11
    - [ ] ad and tracker blocking via WebView2 request filters
    - [ ] installer (MSIX or Inno Setup)
 3. **Parity.** "As good as the original" means the features above, not every
