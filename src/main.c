@@ -669,9 +669,18 @@ static void rule_regex(GString *json, const char *rx, const char *extra,
 
 static void host_rule(GString *json, const char *host, gboolean except) {
   char *rx_host = pattern_regex(host, FALSE);
-  char *rx = g_strconcat("(?:^|\\.)", rx_host, "(?:[/:?#]|$)", NULL);
-  rule_regex(json, rx, NULL, except, NULL);
-  g_free(rx);
+  char *exact_http = g_strconcat("^http://", rx_host, "/", NULL);
+  char *exact_https = g_strconcat("^https://", rx_host, "/", NULL);
+  char *sub_http = g_strconcat("^http://[^/]*\\.", rx_host, "/", NULL);
+  char *sub_https = g_strconcat("^https://[^/]*\\.", rx_host, "/", NULL);
+  rule_regex(json, exact_http, NULL, except, NULL);
+  rule_regex(json, exact_https, NULL, except, NULL);
+  rule_regex(json, sub_http, NULL, except, NULL);
+  rule_regex(json, sub_https, NULL, except, NULL);
+  g_free(exact_http);
+  g_free(exact_https);
+  g_free(sub_http);
+  g_free(sub_https);
   g_free(rx_host);
 }
 
