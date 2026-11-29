@@ -1,0 +1,14 @@
+{
+  "updated": "2026-11-29T16:49:49+00:00",
+  "sha256": "2ea794143347243c1e91253541ec7cae96f2f6f38b1f5bb803c0aaff2138b143",
+  "bytes": 45585,
+  "rules": 3293,
+  "sources": [
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt",
+    "https://easylist.to/easylist/easyprivacy.txt",
+    "https://raw.githubusercontent.com/EFForg/privacybadger/master/src/data/seed.json"
+  ]
+}

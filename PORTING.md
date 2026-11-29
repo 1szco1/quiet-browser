@@ -8,18 +8,20 @@ rewrites the platform and UI layers and does not recompile the code.
 
 ## Plan
 1. **Linux, GTK4 + WebKitGTK 6** (same WebKit engine as the original):
-   - [x] tabs, address field, navigation, lazy tab views (v0.1)
-   - [ ] ad and tracker blocking via WebKitGTK content filters
-   - [ ] bookmarks, history, session restore, as small JSON files in
-         $XDG_DATA_HOME/quiet
+   - [x] tabs, address field, navigation, session restore, reopen closed tab
+   - [x] ad and tracker blocking via WebKitGTK content filters and daily verified rules
+   - [x] bookmarks, history, downloads and settings as small TSV/config files in
+         $XDG_CONFIG_HOME/quiet
+   - [x] find, reading mode, hide-element and split view
    - [ ] passwords: libsecret (GNOME Keyring / KWallet)
-   - [ ] dark and light theme, reading mode, hide-element
+   - [ ] dark and light theme
    - [ ] packaging: Flatpak first, then .deb
 2. **Windows** (source in windows/): Win32 with WebView2. Pages render with Chromium, not WebKit, so the two builds can differ slightly.
-   - [x] tabs, address field, navigation, shortcuts
+   - [x] tabs, address field, navigation, session restore, full shortcuts
    - [x] compile x86_64 in CI
    - [ ] manual runtime test on Windows 10 and 11
-   - [ ] ad and tracker blocking via WebView2 request filters
+   - [x] ad and tracker blocking via WebView2 request filters and daily verified rules
+   - [x] find, reading mode, hide-element and split view
    - [ ] installer (MSIX or Inno Setup)
 3. **Parity.** "As good as the original" means the features above, not every
    line of the Swift code. Some of the original's features (its keychain

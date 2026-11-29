@@ -3,19 +3,23 @@
 A small, quiet browser: tabs down the left, one address field, the page.
 Quiet is a fork of **Search** by **Office Commun** (MIT). See [NOTICE.md](NOTICE.md).
 
-Status: **v0.1, early prototype. Linux runtime tested; Windows x86_64 build compiled in CI.**
+Status: **v0.2.0 portable parity: local settings, privacy blocking, history, bookmarks, downloads, find, reading mode, hide-element, split view and full keybinds on Linux and Windows. No telemetry.**
 
-## What works in 0.1
-- Tabs in a left column, each page in its own WebKit view (created lazily)
-- One address field: type a URL, or type words to search DuckDuckGo
-- Back, forward, reload
-- Ctrl+T new tab, Ctrl+W close tab, Ctrl+L focus the address field
+## What works
+- Tabs in a left column, session restore and reopen-closed-tab
+- One address field: URL or search with Google, DuckDuckGo, Bing or Brave
+- Local history, bookmarks and downloads
+- Find in page, reading mode, hide-element and split view
+- Ads/trackers blocked by compact rules generated daily from uBlock Origin,
+  EasyPrivacy and Privacy Badger repos; verified HTTPS updates, custom rules,
+  user scripts and per-site allow entries
+- HTTPS-first and third-party cookies blocked; no telemetry
+- Full keyboard map in [PORTABLE.md](PORTABLE.md)
 
 ## What is not here yet
-Quiet 0.1 is a skeleton. The original Search has more, and none of this is in yet:
-ad and tracker blocking, bookmarks, history, session restore, password
-handling, reading mode, hide-element, picture-in-picture, split view,
-extensions, settings, and auto-update. See [PORTING.md](PORTING.md).
+macOS-only features (keychain, passkeys, Touch ID, iCloud sync, Handoff),
+Safari/Chrome extension binaries and signed auto-update. See
+[PORTING.md](PORTING.md) and [PORTABLE.md](PORTABLE.md).
 
 ## Build (Linux)
 
