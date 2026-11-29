@@ -13,12 +13,13 @@ KEYS = ["search=", "home=", "theme=", "accent=", "sidebar=", "sidebarwidth",
         "updatefilters", "intro="]
 SPEC_KEYS = [key.rstrip("=") for key in KEYS]
 FILES = ["history.tsv", "bookmarks.tsv", "downloads.tsv", "session.tsv",
-         "filters.txt", "rules.txt", "scripts.js", "allow.tsv"]
+         "filters.txt", "rules.txt", "scripts.js", "allow.tsv", "bangs.tsv"]
 PROVIDERS = ["google", "ddg", "bing", "brave"]
 ACTIONS = [
     "new tab", "close tab", "reopen", "focus address", "reload", "back",
     "forward", "find", "bookmark", "history", "downloads", "reading mode",
-    "hide element", "split view", "settings",
+    "hide element", "split view", "settings", "recent tab", "copy URL",
+    "paste and go", "bangs",
 ]
 INTRO = ["welcome to quiet", "ctrl+t", "ctrl+shift+t", "ctrl+,"]
 APPEARANCE = ["dark", "accent", "compact layout", "corner radius"]

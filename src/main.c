@@ -45,6 +45,8 @@ struct App {
   GtkWidget *paned, *tab_scroll;
   GtkWidget *find_box, *find_entry;
   GPtrArray *tabs;
+  GPtrArray *mru; /* tabs, most recently used first */
+  GHashTable *bangs; /* trigger -> URL template with {q} */
   Tab *current;
   GPtrArray *closed; /* closed tab URIs, last = most recent */
   Settings settings;
@@ -616,6 +618,40 @@ static void apply_sidebar(App *app) {
   gtk_paned_set_position(GTK_PANED(app->paned), right ? width - tabs : tabs);
 }
 
+/* Search bangs: !w query. Built-ins first, bangs.tsv can override them. */
+static const char *BUILTIN_BANGS[][2] = {
+  {"w", "https://en.wikipedia.org/w/index.php?search={q}"},
+  {"yt", "https://www.youtube.com/results?search_query={q}"},
+  {"g", "https://www.google.com/search?q={q}"},
+  {"ddg", "https://duckduckgo.com/?q={q}"},
+  {"gh", "https://github.com/search?q={q}"},
+  {"r", "https://www.reddit.com/search?q={q}"},
+  {"a", "https://www.amazon.com/s?k={q}"},
+  {"imdb", "https://www.imdb.com/find?q={q}"},
+  {"maps", "https://www.google.com/maps/search/{q}"},
+  {"tr", "https://translate.google.com/?text={q}"},
+};
+
+static void bangs_load(App *app) {
+  app->bangs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+  for (guint i = 0; i < G_N_ELEMENTS(BUILTIN_BANGS); i++)
+    g_hash_table_insert(app->bangs, g_strdup(BUILTIN_BANGS[i][0]),
+                        g_strdup(BUILTIN_BANGS[i][1]));
+  char *path = cfg_path("bangs.tsv"), *text = NULL;
+  if (g_file_get_contents(path, &text, NULL, NULL)) {
+    char **lines = g_strsplit(text, "\n", -1);
+    for (char **p = lines; *p && **p; p++) {
+      char **kv = g_strsplit(*p, "\t", 2);
+      if (kv[0] && *kv[0] && kv[1] && *kv[1] && strchr(kv[1], '{'))
+        g_hash_table_insert(app->bangs, g_strdup(kv[0]), g_strdup(kv[1]));
+      g_strfreev(kv);
+    }
+    g_strfreev(lines);
+    g_free(text);
+  }
+  g_free(path);
+}
+
 static void settings_load(App *app) {
   app->settings = (Settings){g_strdup("ddg"), g_strdup("about:blank"),
                              g_strdup("dark"), g_strdup("blue"),
@@ -715,12 +751,30 @@ static void set_status(App *app, const char *msg) {
   gtk_label_set_text(GTK_LABEL(app->status), msg ? msg : "");
 }
 
-/* Turn what was typed into a URL, a search, or an HTTPS-first bare domain. */
+/* Turn what was typed into a URL, a bang search, a search, or a bare domain. */
 static char *address_to_uri(App *app, const char *text) {
   while (*text == ' ') text++;
   if (!*text) return NULL;
   if (strstr(text, "://") || g_str_has_prefix(text, "about:")) return g_strdup(text);
-  if (!strchr(text, ' ') && strchr(text, '.'))
+  if (*text == '!') {
+    const char *sp = strchr(text, ' ');
+    if (sp) {
+      char *key = g_strndup(text + 1, sp - text - 1);
+      const char *tmpl = g_hash_table_lookup(app->bangs, key);
+      g_free(key);
+      if (tmpl) {
+        char *escaped = g_uri_escape_string(sp + 1, NULL, TRUE);
+        char **parts = g_strsplit(tmpl, "{q}", -1);
+        char *uri = g_strjoinv(escaped, parts);
+        g_strfreev(parts);
+        g_free(escaped);
+        return uri;
+      }
+    }
+  }
+  gboolean local = g_str_has_prefix(text, "localhost") &&
+                   (text[9] == '\0' || text[9] == ':' || text[9] == '/');
+  if (!strchr(text, ' ') && (strchr(text, '.') || local))
     return g_strconcat(app->settings.httpsfirst ? "https://" : "http://", text, NULL);
   char *escaped = g_uri_escape_string(text, NULL, TRUE);
   char **parts = g_strsplit(search_template(app->settings.search), "{q}", -1);
@@ -1159,7 +1213,13 @@ static Tab *tab_new(App *app, const char *uri) {
   return tab;
 }
 
+static void mru_touch(App *app, Tab *tab) {
+  g_ptr_array_remove(app->mru, tab);
+  g_ptr_array_insert(app->mru, 0, tab);
+}
+
 static void select_tab(App *app, Tab *tab) {
+  mru_touch(app, tab);
   app->current = tab;
   app->active_side = FALSE;
   gtk_stack_set_visible_child_name(GTK_STACK(app->stack), tab->stack_name);
@@ -1183,6 +1243,7 @@ static void tab_close(App *app, Tab *tab) {
   }
   guint index;
   if (!g_ptr_array_find(app->tabs, tab, &index)) return;
+  g_ptr_array_remove(app->mru, tab);
   gtk_list_box_remove(GTK_LIST_BOX(app->list), tab->row);
   gtk_stack_remove(GTK_STACK(app->stack), tab->paned);
   g_ptr_array_remove_index(app->tabs, index);
@@ -1549,7 +1610,9 @@ static const char *INTRO_TEXT =
   "Ctrl+L or Alt+D address, Ctrl+R or F5 reload, Alt+Left/Right back and "
   "forward, Ctrl+F find, Ctrl+D bookmark, Ctrl+H history, Ctrl+Shift+B "
   "bookmarks, Ctrl+J downloads, Ctrl+Shift+R reading mode, Ctrl+Shift+H "
-  "hide element, Ctrl+Shift+S split view, Ctrl+, settings.";
+  "hide element, Ctrl+Shift+S split view, Ctrl+Tab recent tab, Ctrl+Shift+C "
+  "copy URL, Ctrl+Shift+V paste and go, Ctrl+, settings.\n"
+  "Search shortcuts: !w Wikipedia, !yt YouTube, !gh GitHub. Add your own in bangs.tsv.";
 
 typedef struct {
   App *app;
@@ -1769,6 +1832,37 @@ static void save_session(App *app) {
   g_free(path);
 }
 
+static void next_tab(App *app) {
+  if (app->mru->len < 2) { set_status(app, "No other tab"); return; }
+  select_tab(app, g_ptr_array_index(app->mru, 1));
+}
+
+static void copy_url(App *app) {
+  WebKitWebView *web = active_web(app);
+  const char *uri = web ? webkit_web_view_get_uri(web) : NULL;
+  if (uri && *uri) {
+    gdk_clipboard_set_text(gdk_display_get_clipboard(gdk_display_get_default()), uri);
+    set_status(app, "Page URL copied");
+  }
+}
+
+static void paste_done(GObject *source, GAsyncResult *res, gpointer data) {
+  App *app = data;
+  char *text = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(source), res, NULL);
+  if (text) {
+    char *uri = address_to_uri(app, text);
+    WebKitWebView *web = active_web(app);
+    if (uri && web) webkit_web_view_load_uri(web, uri);
+    g_free(uri);
+    g_free(text);
+    set_status(app, "Opened copied link");
+  }
+}
+
+static void paste_go(App *app) {
+  gdk_clipboard_read_text_async(gdk_display_get_clipboard(gdk_display_get_default()), NULL, paste_done, app);
+}
+
 static void do_action(const char *name, App *app) {
   if (!g_strcmp0(name, "new-tab")) { tab_new(app, NULL); gtk_widget_grab_focus(app->entry); }
   else if (!g_strcmp0(name, "close-tab")) { if (app->current) tab_close(app, app->current); }
@@ -1805,6 +1899,9 @@ static void do_action(const char *name, App *app) {
     set_status(app, app->split ? "Split view on" : "Split view off");
   }
   else if (!g_strcmp0(name, "settings")) settings_dialog(app, FALSE);
+  else if (!g_strcmp0(name, "next-tab")) next_tab(app);
+  else if (!g_strcmp0(name, "copy-url")) copy_url(app);
+  else if (!g_strcmp0(name, "paste-go")) paste_go(app);
 }
 
 static void on_action(GSimpleAction *a, GVariant *v, gpointer data) {
@@ -1843,8 +1940,10 @@ static void on_activate(GtkApplication *gapp, gpointer data) {
   app->dir = g_build_filename(g_get_user_config_dir(), "quiet", NULL);
   g_mkdir_with_parents(app->dir, 0700);
   app->tabs = g_ptr_array_new();
+  app->mru = g_ptr_array_new();
   app->closed = g_ptr_array_new();
   settings_load(app);
+  bangs_load(app);
   gboolean first_run = !app->settings.intro_done;
 
   WebKitNetworkSession *session = webkit_network_session_get_default();
@@ -1934,6 +2033,9 @@ static void on_activate(GtkApplication *gapp, gpointer data) {
     {"hide", {"<Control><Shift>h", NULL}},
     {"split", {"<Control><Shift>s", NULL}},
     {"settings", {"<Control>comma", NULL}},
+    {"next-tab", {"<Control>Tab", NULL}},
+    {"copy-url", {"<Control><Shift>c", NULL}},
+    {"paste-go", {"<Control><Shift>v", NULL}},
   };
   for (guint i = 0; i < G_N_ELEMENTS(keys); i++) {
     GSimpleAction *a = g_simple_action_new(keys[i].name, NULL);

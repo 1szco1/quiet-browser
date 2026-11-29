@@ -7,9 +7,12 @@ uses only the system web engine, and sends no telemetry.
 
 ## Features
 
-- Tabs down the left; new, select, close, reopen closed
+- Tabs down the left or right; new, select, close, reopen closed; Ctrl+Tab jumps
+  to the recent tab (most recently used)
 - Session restore of open tabs
-- Address field: URL or web search
+- Address field: URL, web search, or bang shortcut (!w, !yt, !gh, and custom
+  entries in `bangs.tsv`). Bare domains use HTTPS first; `localhost` works too.
+- Ctrl+Shift+C: copy URL. Ctrl+Shift+V: paste and go (open the copied link)
 - Back, forward, reload
 - History, bookmarks and downloads, kept locally as TSV files
 - Find in page

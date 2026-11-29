@@ -19,10 +19,12 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <cwctype>
 #include <ctime>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -60,7 +62,9 @@ const wchar_t* kIntroText =
     L"Ctrl+T new tab, Ctrl+W close, Ctrl+Shift+T reopen, Ctrl+L or Alt+D address\n"
     L"Ctrl+R or F5 reload, Alt+Left/Right back and forward, Ctrl+F find\n"
     L"Ctrl+D bookmark, Ctrl+H history, Ctrl+Shift+B bookmarks, Ctrl+J downloads\n"
-    L"Ctrl+Shift+R reading mode, Ctrl+Shift+H hide element, Ctrl+Shift+S split view\n";
+    L"Ctrl+Shift+R reading mode, Ctrl+Shift+H hide element, Ctrl+Shift+S split view\n"
+    L"Ctrl+Tab recent tab, Ctrl+Shift+C copy URL, Ctrl+Shift+V paste and go\n"
+    L"Search shortcuts: !w Wikipedia, !yt YouTube, !gh GitHub. Add your own in bangs.tsv.\n";
 
 enum : int {
   IDC_ADDRESS = 101,
@@ -82,6 +86,9 @@ enum : int {
   IDM_HIDE,
   IDM_SPLIT,
   IDM_SETTINGS,
+  IDM_NEXTTAB,
+  IDM_COPYURL,
+  IDM_PASTEGO,
   IDC_LIST = 501,
   IDC_COMBO = 601,
   IDC_CUSTOM = 602,
@@ -147,6 +154,8 @@ struct App {
   HACCEL accel = nullptr;
   ComPtr<ICoreWebView2Environment> env;
   std::vector<std::unique_ptr<Tab>> tabs;
+  std::vector<Tab*> mru;
+  std::unordered_map<std::wstring, std::wstring> bangs;
   Tab* current = nullptr;
   std::vector<std::wstring> closed;
   int nextId = 1;
@@ -362,6 +371,28 @@ std::wstring SearchTemplate(const std::wstring& value) {
   return value;
 }
 
+void LoadBangs() {
+  static const wchar_t* kBuiltin[][2] = {
+      {L"w", L"https://en.wikipedia.org/w/index.php?search={q}"},
+      {L"yt", L"https://www.youtube.com/results?search_query={q}"},
+      {L"g", L"https://www.google.com/search?q={q}"},
+      {L"ddg", L"https://duckduckgo.com/?q={q}"},
+      {L"gh", L"https://github.com/search?q={q}"},
+      {L"r", L"https://www.reddit.com/search?q={q}"},
+      {L"a", L"https://www.amazon.com/s?k={q}"},
+      {L"imdb", L"https://www.imdb.com/find?q={q}"},
+      {L"maps", L"https://www.google.com/maps/search/{q}"},
+      {L"tr", L"https://translate.google.com/?text={q}"},
+  };
+  for (const auto& b : kBuiltin) g_app.bangs[b[0]] = b[1];
+  for (const auto& line : ReadLines(L"bangs.tsv")) {
+    size_t tab = line.find(L'\t');
+    if (tab == std::wstring::npos) continue;
+    std::wstring key = line.substr(0, tab), tmpl = line.substr(tab + 1);
+    if (!key.empty() && tmpl.find(L"{q}") != std::wstring::npos) g_app.bangs[key] = tmpl;
+  }
+}
+
 void LoadConfig() {
   g_cfg = Config{};
   for (const auto& line : ReadLines(L"quiet.cfg")) {
@@ -440,7 +471,20 @@ std::wstring ToUri(const std::wstring& typed) {
   std::wstring text = typed.substr(start);
   if (text.find(L"://") != std::wstring::npos || text.rfind(L"about:", 0) == 0 ||
       text.rfind(L"data:", 0) == 0) return text;
-  if (text.find(L' ') == std::wstring::npos && text.find(L'.') != std::wstring::npos) {
+  if (text[0] == L'!') {
+    size_t sp = text.find(L' ');
+    if (sp != std::wstring::npos) {
+      auto it = g_app.bangs.find(text.substr(1, sp - 1));
+      if (it != g_app.bangs.end()) {
+        std::wstring t = it->second, q = PercentEncode(text.substr(sp + 1));
+        size_t pos = t.find(L"{q}");
+        if (pos != std::wstring::npos) { t.replace(pos, 3, q); return t; }
+      }
+    }
+  }
+  bool local = text.rfind(L"localhost", 0) == 0 &&
+               (text.size() == 9 || text[9] == L':' || text[9] == L'/');
+  if (text.find(L' ') == std::wstring::npos && (text.find(L'.') != std::wstring::npos || local)) {
     return (g_cfg.httpsfirst ? L"https://" : L"http://") + text;
   }
   return SearchUrl(text);
@@ -909,10 +953,16 @@ void RefreshListItem(const Tab* tab) {
   if (g_app.current == tab) SendMessageW(g_app.tabList, LB_SETCURSEL, index, 0);
 }
 
+void MruTouch(Tab* tab) {
+  g_app.mru.erase(std::remove(g_app.mru.begin(), g_app.mru.end(), tab), g_app.mru.end());
+  g_app.mru.insert(g_app.mru.begin(), tab);
+}
+
 void SelectTab(Tab* tab) {
   if (g_app.split && tab && tab->id == g_app.secondId) {
     g_app.secondId = g_app.current ? g_app.current->id : 0;
   }
+  MruTouch(tab);
   g_app.current = tab;
   int index = IndexOf(tab);
   if (index >= 0) SendMessageW(g_app.tabList, LB_SETCURSEL, index, 0);
@@ -1121,6 +1171,7 @@ void CloseCurrentTab() {
   if (doomed->controller) doomed->controller->Close();
   std::wstring closedUrl = doomed->url;
   if (g_app.secondId == doomed->id) g_app.secondId = 0;
+  g_app.mru.erase(std::remove(g_app.mru.begin(), g_app.mru.end(), doomed), g_app.mru.end());
   SendMessageW(g_app.tabList, LB_DELETESTRING, index, 0);
   g_app.tabs.erase(g_app.tabs.begin() + index);
   if (!closedUrl.empty()) g_app.closed.push_back(closedUrl);
@@ -1135,10 +1186,39 @@ void ReopenClosedTab() {
   NewTab(uri);
 }
 
+void NextTab() {
+  if (g_app.mru.size() < 2) return;
+  SelectTab(g_app.mru[1]);
+}
+
+void CopyUrl() {
+  if (!g_app.current || g_app.current->url.empty() || !OpenClipboard(g_app.window)) return;
+  std::wstring url = g_app.current->url;
+  HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (url.size() + 1) * sizeof(wchar_t));
+  if (mem) {
+    wchar_t* p = (wchar_t*)GlobalLock(mem);
+    if (p) { std::memcpy(p, url.c_str(), (url.size() + 1) * sizeof(wchar_t)); GlobalUnlock(mem); }
+    SetClipboardData(CF_UNICODETEXT, mem);
+  }
+  CloseClipboard();
+}
+
 void NavigateCurrent(const std::wstring& uri) {
   if (g_app.current && g_app.current->web && !uri.empty()) {
     g_app.current->web->Navigate(uri.c_str());
   }
+}
+
+void PasteGo() {
+  if (!OpenClipboard(g_app.window)) return;
+  std::wstring text;
+  HANDLE h = GetClipboardData(CF_UNICODETEXT);
+  if (h) {
+    wchar_t* p = (wchar_t*)GlobalLock(h);
+    if (p) { text = p; GlobalUnlock(h); }
+  }
+  CloseClipboard();
+  if (!text.empty()) NavigateCurrent(ToUri(text));
 }
 
 // -------------------------------------------------------- address/find bars
@@ -1561,6 +1641,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case IDM_HIDE: ToggleHideElement(); return 0;
         case IDM_SPLIT: ToggleSplit(); return 0;
         case IDM_SETTINGS: OpenSettings(false); return 0;
+        case IDM_NEXTTAB: NextTab(); return 0;
+        case IDM_COPYURL: CopyUrl(); return 0;
+        case IDM_PASTEGO: PasteGo(); return 0;
       }
       break;
 
@@ -1582,7 +1665,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
 // Keyboard: new tab, close tab, reopen, focus address, reload, back, forward,
 // find, bookmark, history, downloads, reading mode, hide element, split view,
-// settings.
+// recent tab, copy URL, paste and go, settings.
 void CreateAccelerators() {
   ACCEL table[] = {
       {FCONTROL | FVIRTKEY, 'T', IDM_NEWTAB},
@@ -1602,6 +1685,9 @@ void CreateAccelerators() {
       {FCONTROL | FSHIFT | FVIRTKEY, 'R', IDM_READING},
       {FCONTROL | FSHIFT | FVIRTKEY, 'H', IDM_HIDE},
       {FCONTROL | FSHIFT | FVIRTKEY, 'S', IDM_SPLIT},
+      {FCONTROL | FVIRTKEY, VK_TAB, IDM_NEXTTAB},
+      {FCONTROL | FSHIFT | FVIRTKEY, 'C', IDM_COPYURL},
+      {FCONTROL | FSHIFT | FVIRTKEY, 'V', IDM_PASTEGO},
       {FCONTROL | FVIRTKEY, VK_OEM_COMMA, IDM_SETTINGS},
   };
   g_app.accel = CreateAcceleratorTableW(table, (int)(sizeof table / sizeof table[0]));
@@ -1698,6 +1784,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int show) {
   if (FAILED(co)) return 1;
 
   LoadConfig();
+  LoadBangs();
   bool first_run = !g_cfg.introDone;
   MaybeUpdateFilters();
   LoadRules();

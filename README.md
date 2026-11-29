@@ -3,11 +3,15 @@
 A small, quiet browser: tabs down the left, one address field, the page.
 Quiet is a fork of **Search** by **Office Commun** (MIT). See [NOTICE.md](NOTICE.md).
 
-Status: **v0.2.3 portable parity: local settings, privacy blocking, history, bookmarks, downloads, find, reading mode, hide-element, split view and full keybinds on Linux and Windows. First boot opens a short welcome page with the binds and a few choices. Small Helium-like appearance pass: dark or light theme, five accent colors, a customizable tab sidebar (side and width), corner radius and compact layout. No telemetry.**
+Status: **v0.2.4 portable parity: local settings, privacy blocking, history, bookmarks, downloads, find, reading mode, hide-element, split view and full keybinds on Linux and Windows. First boot opens a short welcome page with the binds and a few choices. Small Helium-like appearance pass: dark or light theme, five accent colors, a customizable tab sidebar (side and width), corner radius and compact layout. Address bar bangs, recent-tab switching, copy URL and paste-and-go. No telemetry.**
 
 ## What works
-- Tabs in a left column, session restore and reopen-closed-tab
-- One address field: URL or search with Google, DuckDuckGo, Bing or Brave
+- Tabs in a side column (left or right), session restore and reopen-closed-tab;
+  Ctrl+Tab jumps to the recent tab
+- One address field: URL, search (Google, DuckDuckGo, Bing, Brave) or bang
+  shortcuts (!w, !yt, !gh and custom entries in `bangs.tsv`); bare domains use
+  HTTPS first and `localhost` works; Ctrl+Shift+C copies the page URL and
+  Ctrl+Shift+V opens the copied link
 - Local history, bookmarks and downloads
 - Find in page, reading mode, hide-element and split view
 - Ads/trackers blocked by compact rules generated daily from uBlock Origin,
