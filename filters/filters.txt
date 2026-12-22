@@ -1,5 +1,5 @@
 ! Quiet privacy rules - generated from open-source filter repos.
-! Updated: 2026-12-21T10:39:55+00:00
+! Updated: 2026-12-22T10:18:23+00:00
 ! Sources: uBlockOrigin/uAssets, EasyPrivacy, EFForg/privacybadger
 ! Rules: 3293
 click.transactional.agoda.com
