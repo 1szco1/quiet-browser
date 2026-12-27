@@ -1,8 +1,8 @@
 {
-  "updated": "2026-12-26T10:05:00+00:00",
-  "sha256": "c85e8f57f5a47d4ac6ae77d6512d0127aca47a90c808515e208892792ac492f4",
-  "bytes": 45583,
-  "rules": 3293,
+  "updated": "2026-12-27T10:21:29+00:00",
+  "sha256": "01e81374542cd8b8f642ec749bd8b010daea7ef0db24cd9a7f3a71697b149bf9",
+  "bytes": 45619,
+  "rules": 3296,
   "sources": [
     "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt",
     "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt",

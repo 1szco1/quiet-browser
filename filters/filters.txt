@@ -1,7 +1,7 @@
 ! Quiet privacy rules - generated from open-source filter repos.
-! Updated: 2026-12-26T10:05:00+00:00
+! Updated: 2026-12-27T10:21:29+00:00
 ! Sources: uBlockOrigin/uAssets, EasyPrivacy, EFForg/privacybadger
-! Rules: 3293
+! Rules: 3296
 click.transactional.agoda.com
 wattpad.com
 email-analytics.meetup.com
@@ -85,6 +85,7 @@ awstrack.me
 backblaze.com
 backcountry.com
 bahn.de
+baitoru.com
 benchurl.com
 bhphotovideo.com
 birdsend.net
@@ -163,6 +164,7 @@ netcologne.de
 nordvpn.com
 oculus.com
 online.costco.com
+openbank.com
 personaclick.com
 pledgebox.com
 pstmrk.it
@@ -204,6 +206,7 @@ tripadvisor.com
 useinsider.com
 vzbv.de
 warehousefashion.com
+webcas.net
 webex.com
 wix.com
 zalando.com
